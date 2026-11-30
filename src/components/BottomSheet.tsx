@@ -5,9 +5,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronLeft,
-  ChevronRight,
   Clock,
+  Heart,
   Lock,
+  MapPin,
   MessageSquare,
   Mic,
   Phone,
@@ -32,6 +33,7 @@ import {
   audLabel,
   DAYN,
   daysActive,
+  KIND_LABEL,
   latestCheckIn,
   MOOD_META,
   visibleFor,
@@ -348,7 +350,9 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
 
     const viewer = state.viewer;
     const alerts = alertsFor(state, viewer);
+    const alertMemberIds = new Set(alerts.map((a) => a.id));
     const vis = visibleFor(state, viewer);
+    const recentStories = vis.slice(0, 12);
 
     const focusedMember = focus ? MEMBERS[focus] : null;
     const focusedCheckIns48h = focus
@@ -620,6 +624,76 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
           ) : (
             /* CIRCLE VIEW */
             <div key="circle" className="animate-fade-up space-y-4">
+              {/* Messenger-Style Horizontal Family Avatar Strip */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
+                    Pamilya Santos
+                  </h2>
+                  <span className="text-[11px] text-slate-400">
+                    Tap to view 48h trail
+                  </span>
+                </div>
+
+                <div
+                  className="no-scrollbar -mx-4 flex items-start gap-3 overflow-x-auto px-4 pt-1 pb-1"
+                  role="list"
+                  aria-label="Family members"
+                >
+                  {MEMBER_IDS.map((id, idx) => {
+                    const m = MEMBERS[id];
+                    const latest = latestCheckIn(state, id, viewer);
+                    const hasAlert = alertMemberIds.has(id);
+                    const ring = hasAlert
+                      ? "#f59e0b"
+                      : latest
+                        ? MOOD_META[latest.mood].ringColor
+                        : "#cbd5e1";
+
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="listitem"
+                        onClick={() => onFocus(id)}
+                        className={`animate-fade-up stagger-${Math.min(idx + 1, 8)} group flex w-[72px] shrink-0 flex-col items-center gap-1.5 text-center transition-transform duration-150 active:scale-95`}
+                      >
+                        <div className="relative">
+                          {hasAlert && (
+                            <span className="animate-live-pulse pointer-events-none absolute -inset-1 rounded-full border-2 border-amber-400/80" />
+                          )}
+                          <div className="transition-transform duration-200 group-hover:scale-105">
+                            <Avatar id={id} size={56} ringColor={ring} />
+                          </div>
+                          {id === viewer ? (
+                            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full border-2 border-white bg-slate-800 px-1.5 py-0.2 text-[9px] font-bold text-white shadow-xs">
+                              You
+                            </span>
+                          ) : m.abroad ? (
+                            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full border-2 border-white bg-amber-500 px-1.5 py-0.2 text-[9px] font-bold text-white shadow-xs">
+                              OFW
+                            </span>
+                          ) : (
+                            <span
+                              className="absolute right-0.5 bottom-0.5 h-3.5 w-3.5 rounded-full border-2 border-white shadow-xs"
+                              style={{ backgroundColor: ring }}
+                            />
+                          )}
+                        </div>
+                        <div className="w-full">
+                          <p className="truncate text-xs font-bold text-slate-900">
+                            {m.name}
+                          </p>
+                          <p className="truncate text-[10px] font-medium text-slate-400">
+                            {latest ? ago(latest.t, state.now) : "No check-in"}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Wellbeing Alert Cards */}
               {alerts.length > 0 && (
                 <div className="space-y-2.5">
@@ -661,8 +735,8 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                             </span>
                           </div>
                           <ul className="mt-1.5 space-y-0.5 text-xs text-slate-700">
-                            {alert.why.map((reason, idx) => (
-                              <li key={idx} className="flex items-start gap-1.5">
+                            {alert.why.map((reason, rIdx) => (
+                              <li key={rIdx} className="flex items-start gap-1.5">
                                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
                                 <span>{reason}</span>
                               </li>
@@ -710,67 +784,117 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                 </div>
               )}
 
-              {/* Family Circle Roster */}
-              <div className="space-y-2">
+              {/* Family Stories Feed */}
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h2 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
-                    Pamilya Santos
+                    Family Stories ({recentStories.length})
                   </h2>
                   <span className="text-[11px] text-slate-400">
-                    Tap a member to see 48h trail
+                    Tap any story to view
                   </span>
                 </div>
 
-                <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-100 bg-slate-50/70">
-                  {MEMBER_IDS.map((id, idx) => {
-                    const m = MEMBERS[id];
-                    const latest = latestCheckIn(state, id, viewer);
-                    const ring = latest
-                      ? MOOD_META[latest.mood].ringColor
-                      : "#94a3b8";
+                {recentStories.length === 0 ? (
+                  <p className="rounded-2xl bg-slate-50 p-5 text-center text-xs text-slate-500">
+                    No family stories shared with you yet. Tap Check in to share the first moment!
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {recentStories.map((story, idx) => {
+                      const poster = MEMBERS[story.by];
+                      const moodMeta = MOOD_META[story.mood];
 
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => onFocus(id)}
-                        className={`animate-fade-up stagger-${Math.min(idx + 1, 8)} group flex w-full items-center gap-3 px-3.5 py-3 text-left transition-all duration-150 hover:bg-white active:scale-[0.99] active:bg-slate-100`}
-                      >
-                        <Avatar id={id} size={44} ringColor={ring} />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate text-sm font-bold text-slate-900">
-                              {m.name}
+                      return (
+                        <article
+                          key={story.id}
+                          className={`animate-fade-up stagger-${Math.min(idx + 1, 8)} group overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}
+                        >
+                          {/* Story Header (tap poster to focus on map) */}
+                          <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
+                            <button
+                              type="button"
+                              onClick={() => onFocus(story.by)}
+                              className="flex min-w-0 items-center gap-2 text-left transition hover:opacity-85"
+                            >
+                              <Avatar
+                                id={story.by}
+                                size={32}
+                                ringColor={moodMeta.ringColor}
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-bold text-slate-900">
+                                  {poster.name}
+                                </p>
+                                <p className="flex items-center gap-1 truncate text-[11px] text-slate-500">
+                                  <MapPin className="h-3 w-3 shrink-0 text-[#007AFF]" />
+                                  <span className="truncate">{story.place}</span>
+                                  <span>·</span>
+                                  <span className="shrink-0">
+                                    {ago(story.t, state.now)}
+                                  </span>
+                                </p>
+                              </div>
+                            </button>
+
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${moodMeta.badgeClass}`}
+                            >
+                              {moodMeta.label}
                             </span>
-                            {id === viewer && (
-                              <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                                You
-                              </span>
-                            )}
-                            {m.abroad && (
-                              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                OFW
-                              </span>
-                            )}
                           </div>
-                          <p className="truncate text-xs text-slate-500">
-                            {latest
-                              ? `${latest.place} · ${ago(latest.t, state.now)}`
-                              : m.role}
-                          </p>
-                        </div>
-                        {latest && (
-                          <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${MOOD_META[latest.mood].badgeClass}`}
+
+                          {/* Story Visual + Summary Body (tap to open DetailModal) */}
+                          <button
+                            type="button"
+                            onClick={() => onOpenCheckIn(story.id)}
+                            className="block w-full text-left active:opacity-95"
                           >
-                            {MOOD_META[latest.mood].label}
-                          </span>
-                        )}
-                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-slate-600" />
-                      </button>
-                    );
-                  })}
-                </div>
+                            <div className="relative mx-3 aspect-[16/10] overflow-hidden rounded-xl bg-slate-100">
+                              <div className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]">
+                                <Thumb checkin={story} />
+                              </div>
+                              <span className="absolute right-2 bottom-2 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+                                {KIND_LABEL[story.kind]}
+                              </span>
+                            </div>
+
+                            <div className="space-y-1.5 px-3 pt-2.5 pb-3">
+                              <p className="line-clamp-2 text-xs leading-relaxed text-slate-700">
+                                {story.transcript
+                                  ? `“${story.transcript}”`
+                                  : story.gist}
+                              </p>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {story.audience !== ALL && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
+                                      <Lock className="h-2.5 w-2.5" />
+                                      {audLabel(story, viewer)}
+                                    </span>
+                                  )}
+                                  {story.careCue && (
+                                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                      {story.careCue}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {story.reactions.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-600">
+                                    <Heart className="h-2.5 w-2.5 fill-rose-500 text-rose-500" />
+                                    {story.reactions.length}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Real 2-Second Hold-to-Send SOS */}

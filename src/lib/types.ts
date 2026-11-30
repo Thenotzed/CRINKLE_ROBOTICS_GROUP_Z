@@ -49,6 +49,8 @@ export type CheckIn = {
   gist: string;
   mood: Mood;
   why: string;
+  transcript?: string;
+  careCue?: string;
   engine?: string;
   reactions: Reaction[];
 };

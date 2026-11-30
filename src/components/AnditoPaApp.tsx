@@ -399,6 +399,8 @@ export function AnditoPaApp() {
           mood: payload.mood,
           why: payload.why,
           gist: payload.gist,
+          transcript: payload.transcript,
+          careCue: payload.careCue,
           engine: payload.engine,
           reactions: [],
         };
