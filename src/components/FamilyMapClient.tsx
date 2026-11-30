@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
@@ -11,7 +11,7 @@ import {
   Tooltip,
   useMap,
 } from "react-leaflet";
-import { Compass, Plane } from "lucide-react";
+import { Check, Compass, Globe, Layers, Map as MapIcon, SunMoon } from "lucide-react";
 import {
   MAP_DEFAULT_CENTER,
   MAP_DEFAULT_ZOOM,
@@ -155,6 +155,34 @@ function MapController({
   return null;
 }
 
+type MapStyle = "auto" | "street" | "satellite";
+
+const MAP_STYLE_OPTIONS: ReadonlyArray<{
+  id: MapStyle;
+  label: string;
+  desc: string;
+  swatch: string;
+}> = [
+  {
+    id: "auto",
+    label: "Auto",
+    desc: "Day / Night",
+    swatch: "linear-gradient(135deg, #bae6fd 50%, #1e293b 50%)",
+  },
+  {
+    id: "street",
+    label: "Street",
+    desc: "Detailed roads",
+    swatch: "linear-gradient(135deg, #e2e8f0 0%, #bfdbfe 100%)",
+  },
+  {
+    id: "satellite",
+    label: "Satellite",
+    desc: "Aerial view",
+    swatch: "linear-gradient(135deg, #14532d 0%, #1e3a5f 100%)",
+  },
+];
+
 function RecenterButton({
   onResetFocus,
 }: {
@@ -164,13 +192,14 @@ function RecenterButton({
   return (
     <button
       type="button"
-      onClick={() => {
+      onClick={(e) => {
+        e.stopPropagation();
         onResetFocus();
         map.flyTo(MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, { duration: 0.85 });
       }}
-      aria-label="Overview map"
-      title="Overview Cavite & Metro Manila"
-      className="flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/90 text-slate-700 shadow-lg backdrop-blur-md transition active:scale-95 hover:bg-white"
+      aria-label="Center map"
+      title="Center on Cavite & Metro Manila"
+      className="flex h-11 w-11 items-center justify-center rounded-[18px] bg-white/95 text-slate-700 shadow-[0_6px_20px_rgba(15,23,42,0.14)] ring-1 ring-black/5 backdrop-blur-md transition active:scale-95 hover:bg-white"
     >
       <Compass className="h-5 w-5 text-[#007AFF]" />
     </button>
@@ -185,6 +214,28 @@ export function FamilyMapClient({
   onOpenCheckIn,
 }: FamilyMapProps) {
   const viewer = state.viewer;
+  const [mapStyle, setMapStyle] = useState<MapStyle>("auto");
+  const [styleMenuOpen, setStyleMenuOpen] = useState(false);
+  const styleMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const isNight = useMemo(() => {
+    const hour = new Date().getHours();
+    return hour < 6 || hour >= 18;
+  }, []);
+
+  useEffect(() => {
+    if (!styleMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        styleMenuRef.current &&
+        !styleMenuRef.current.contains(e.target as Node)
+      ) {
+        setStyleMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [styleMenuOpen]);
 
   // Latest visible pin per non-abroad member
   const memberPins = useMemo(() => {
@@ -204,19 +255,6 @@ export function FamilyMapClient({
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [state, viewer]);
-
-  // Abroad members shown as live floating pill chips at top of map (Miguel · Dubai · 2h ago)
-  const abroadChips = useMemo(() => {
-    return MEMBER_IDS.filter((id) => MEMBERS[id].abroad).map((id) => {
-      const latest = latestCheckIn(state, id, viewer);
-      return {
-        id,
-        member: MEMBERS[id],
-        place: latest?.place || MEMBERS[id].locationLabel,
-        timeLabel: latest ? ago(latest.t, state.now) : "No recent check-in",
-      };
-    });
   }, [state, viewer]);
 
   // 48h visible check-in trail for the currently focused member (chronological)
@@ -243,11 +281,40 @@ export function FamilyMapClient({
         scrollWheelZoom={true}
         className="h-full w-full"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          maxZoom={19}
-        />
+        {mapStyle === "satellite" ? (
+          <>
+            <TileLayer
+              key="satellite-base"
+              attribution="Tiles &copy; Esri"
+              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+              maxZoom={19}
+            />
+            <TileLayer
+              key="satellite-labels"
+              attribution=""
+              url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+              maxZoom={19}
+            />
+          </>
+        ) : mapStyle === "street" ? (
+          <TileLayer
+            key="street-osm"
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxZoom={19}
+          />
+        ) : (
+          <TileLayer
+            key={isNight ? "auto-dark" : "auto-voyager"}
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; CARTO'
+            url={
+              isNight
+                ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+            }
+            maxZoom={19}
+          />
+        )}
 
         <MapController state={state} focus={focus} flyTarget={flyTarget} />
 
@@ -333,46 +400,89 @@ export function FamilyMapClient({
           </Marker>
         )}
 
-        {/* Recenter button inside MapContainer context */}
-        <div className="pointer-events-auto absolute top-[128px] right-3 z-[400]">
+        {/* Floating Map Controls (Map Type Picker + Center Compass) slightly above the drawer */}
+        <div
+          ref={styleMenuRef}
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          className="pointer-events-auto absolute right-3 bottom-[246px] z-[400] flex flex-col items-end gap-2"
+        >
+          {styleMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Select map type"
+              className="animate-popover-in mb-1 w-48 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl"
+              style={{ transformOrigin: "bottom right" }}
+            >
+              <p className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                Map Type
+              </p>
+              {MAP_STYLE_OPTIONS.map((opt) => {
+                const active = mapStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMapStyle(opt.id);
+                      setStyleMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition ${
+                      active
+                        ? "bg-sky-50 font-bold text-[#007AFF]"
+                        : "font-medium text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-black/10 text-white shadow-xs"
+                      style={{ background: opt.swatch }}
+                    >
+                      {opt.id === "auto" ? (
+                        <SunMoon className="h-3.5 w-3.5 text-slate-900 drop-shadow-xs" />
+                      ) : opt.id === "street" ? (
+                        <MapIcon className="h-3.5 w-3.5 text-slate-800" />
+                      ) : (
+                        <Globe className="h-3.5 w-3.5 text-white" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate">{opt.label}</p>
+                      <p className="truncate text-[10px] font-normal text-slate-400">
+                        {opt.desc}
+                      </p>
+                    </div>
+                    {active && <Check className="h-4 w-4 shrink-0 text-[#007AFF]" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setStyleMenuOpen((o) => !o);
+            }}
+            aria-haspopup="menu"
+            aria-expanded={styleMenuOpen}
+            aria-label="Choose map type"
+            title={`Map Type: ${mapStyle}`}
+            className={`flex h-11 w-11 items-center justify-center rounded-[18px] shadow-[0_6px_20px_rgba(15,23,42,0.14)] ring-1 ring-black/5 backdrop-blur-md transition active:scale-95 ${
+              styleMenuOpen
+                ? "bg-[#007AFF] text-white"
+                : "bg-white/95 text-slate-800 hover:bg-white"
+            }`}
+          >
+            <Layers className="h-5 w-5" strokeWidth={1.85} />
+          </button>
+
           <RecenterButton onResetFocus={() => onFocus(null)} />
         </div>
       </MapContainer>
-
-      {/* Live Floating Abroad Pill Chip (e.g. Miguel · Dubai · 2h ago) */}
-      <div className="pointer-events-none absolute top-[72px] right-3 left-3 z-[450] flex flex-wrap items-center justify-center gap-2">
-        {abroadChips.map((chip) => {
-          const isFocused = focus === chip.id;
-          return (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => onFocus(chip.id)}
-              className={`pointer-events-auto flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-lg backdrop-blur-md transition active:scale-95 ${
-                isFocused
-                  ? "border-[#007AFF] bg-[#007AFF] text-white"
-                  : "border-white/80 bg-white/92 text-slate-800 hover:bg-white"
-              }`}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={chip.member.avatarUrl}
-                alt={chip.member.name}
-                className="h-5 w-5 rounded-full object-cover ring-1 ring-amber-400"
-              />
-              <Plane
-                className={`h-3.5 w-3.5 ${isFocused ? "text-white/90" : "text-amber-600"}`}
-              />
-              <span>
-                {chip.member.name} · {chip.place} ·{" "}
-                <span className={isFocused ? "text-white/85" : "text-slate-500"}>
-                  {chip.timeLabel}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }
