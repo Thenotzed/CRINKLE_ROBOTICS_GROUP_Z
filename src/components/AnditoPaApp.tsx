@@ -21,10 +21,12 @@ import {
   MEMBER_IDS,
   NOW0,
   SAVED_PLACES,
+  SEED_MESSAGES,
   STORAGE_KEY,
 } from "@/lib/seed";
 import type {
   AppState,
+  ChatMessage,
   CheckIn,
   LocalMediaEntry,
   MemberId,
@@ -44,6 +46,7 @@ import {
   fetchRemoteContacts,
   fetchRemoteDaySummaries,
   fetchRemoteDismissals,
+  fetchRemoteMessages,
   subscribeRemoteChanges,
   syncRemoteSos,
   updateRemoteContact,
@@ -51,6 +54,7 @@ import {
   upsertRemoteCheckIn,
   upsertRemoteDaySummary,
   upsertRemoteDismissal,
+  upsertRemoteMessage,
 } from "@/lib/supabaseSync";
 import { Avatar } from "./Avatar";
 import { BottomSheet, type BottomSheetHandle } from "./BottomSheet";
@@ -70,6 +74,20 @@ function loadSavedViewer(): MemberId {
     // ignore storage errors
   }
   return "joy";
+}
+
+function loadSavedMessages(): ChatMessage[] {
+  if (typeof window === "undefined") return SEED_MESSAGES;
+  try {
+    const raw = localStorage.getItem(`${STORAGE_KEY}:messages`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ChatMessage[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return SEED_MESSAGES;
 }
 
 export function AnditoPaApp() {
@@ -112,22 +130,36 @@ export function AnditoPaApp() {
 
   const syncFromSupabase = useCallback(async (viewerOverride?: MemberId) => {
     const v = viewerOverride ?? viewerRef.current;
-    const [remoteCheckIns, remoteSos, remoteContacts, remoteDismissals, remoteSummaries] =
-      await Promise.all([
-        fetchRemoteCheckIns(),
-        fetchActiveRemoteSos(),
-        fetchRemoteContacts(),
-        fetchRemoteDismissals(),
-        fetchRemoteDaySummaries(),
-      ]);
+    const [
+      remoteCheckIns,
+      remoteSos,
+      remoteContacts,
+      remoteDismissals,
+      remoteSummaries,
+      remoteMessages,
+    ] = await Promise.all([
+      fetchRemoteCheckIns(),
+      fetchActiveRemoteSos(),
+      fetchRemoteContacts(),
+      fetchRemoteDismissals(),
+      fetchRemoteDaySummaries(),
+      fetchRemoteMessages(),
+    ]);
 
     setState((prev) => {
       const checkins = remoteCheckIns ?? prev.checkins;
+      const messages =
+        remoteMessages && remoteMessages.length > 0
+          ? remoteMessages
+          : prev.messages.length > 0
+            ? prev.messages
+            : loadSavedMessages();
       const maxT = checkins.reduce((acc, c) => Math.max(acc, c.t), NOW0);
       return {
         viewer: v,
         now: Math.max(NOW0, maxT),
         checkins,
+        messages,
         contact: remoteContacts ?? prev.contact,
         acted: remoteDismissals ?? prev.acted,
         dayAI: remoteSummaries ?? prev.dayAI,
@@ -282,6 +314,47 @@ export function AnditoPaApp() {
       setResetting(false);
     }
   };
+
+  const handleSendMessage = useCallback(
+    (draft: Omit<ChatMessage, "id" | "from" | "t">) => {
+      const v = viewerRef.current;
+      const msg: ChatMessage = {
+        ...draft,
+        id: "m" + Date.now().toString(36),
+        from: v,
+        t: state.now + 1,
+      };
+      setState((prev) => {
+        const nextMessages = [...prev.messages, msg];
+        try {
+          localStorage.setItem(
+            `${STORAGE_KEY}:messages`,
+            JSON.stringify(nextMessages)
+          );
+        } catch {
+          // ignore
+        }
+        const targetMember = draft.to !== "family" ? draft.to : null;
+        return {
+          ...prev,
+          now: prev.now + 1,
+          messages: nextMessages,
+          contact: targetMember
+            ? { ...prev.contact, [targetMember]: 0 }
+            : prev.contact,
+          acted: targetMember
+            ? { ...prev.acted, [`${prev.viewer}:${targetMember}`]: true }
+            : prev.acted,
+        };
+      });
+      void upsertRemoteMessage(msg);
+      if (draft.to !== "family") {
+        void updateRemoteContact(draft.to, 0);
+        void upsertRemoteDismissal(v, draft.to);
+      }
+    },
+    [state.now]
+  );
 
   const handleReached = useCallback(
     (memberId: MemberId, how: string) => {
@@ -745,10 +818,13 @@ export function AnditoPaApp() {
             <button
               type="button"
               onClick={() =>
-                setActiveModal({ type: "write", memberId: quickMessageTarget })
+                setActiveModal({
+                  type: "chat",
+                  thread: focus && focus !== state.viewer ? focus : "family",
+                })
               }
-              aria-label={`Message ${MEMBERS[quickMessageTarget].name}`}
-              title={`Message ${MEMBERS[quickMessageTarget].name}`}
+              aria-label="Open family Messenger chat"
+              title="Family Messenger"
               className="flex h-11 w-11 items-center justify-center rounded-[18px] bg-white/95 text-slate-800 shadow-[0_6px_20px_rgba(15,23,42,0.14)] ring-1 ring-black/5 backdrop-blur-md transition active:scale-95 hover:bg-white"
             >
               <MessageCircle className="h-[20px] w-[20px]" strokeWidth={1.75} />
@@ -868,11 +944,9 @@ export function AnditoPaApp() {
             onCall={(memberId, video = false) =>
               setActiveModal({ type: "call", memberId, video })
             }
-            onVoiceNote={(memberId) => {
-              setComposerDirectedTo(memberId);
-              setComposerOpen(true);
-            }}
-            onWrite={(memberId) => setActiveModal({ type: "write", memberId })}
+            onMessage={(memberId) =>
+              setActiveModal({ type: "chat", thread: memberId })
+            }
             onLater={handleLater}
             onTriggerSOS={handleTriggerSOS}
             onMarkSafe={handleMarkSafe}
@@ -971,7 +1045,7 @@ export function AnditoPaApp() {
           />
         )}
 
-        {/* DETAIL / DAY / CALL / WRITE / PRIVACY MODAL STACK */}
+        {/* DETAIL / DAY / CALL / CHAT / PRIVACY MODAL STACK */}
         <ModalStack
           modal={activeModal}
           state={state}
@@ -982,6 +1056,10 @@ export function AnditoPaApp() {
           }
           onToggleReaction={handleToggleReaction}
           onReached={handleReached}
+          onSendMessage={handleSendMessage}
+          onCall={(memberId, video = false) =>
+            setActiveModal({ type: "call", memberId, video })
+          }
         />
 
         {/* TAP-THROUGH FULL-SCREEN STORY VIEWER */}

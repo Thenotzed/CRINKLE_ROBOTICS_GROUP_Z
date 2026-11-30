@@ -65,10 +65,29 @@ export type SOS = {
   isLiveGps?: boolean;
 } | null;
 
+export type ChatThreadId = "family" | MemberId;
+
+export type ChatMessageKind = "text" | "voice" | "sticker" | "gif";
+
+export type ChatMessage = {
+  id: string;
+  from: MemberId;
+  to: ChatThreadId;
+  t: number;
+  kind: ChatMessageKind;
+  text?: string;
+  audioUrl?: string;
+  dur?: number;
+  stickerId?: string;
+  gifUrl?: string;
+  gifLabel?: string;
+};
+
 export type AppState = {
   viewer: MemberId;
   now: number;
   checkins: CheckIn[];
+  messages: ChatMessage[];
   contact: Record<MemberId, number>;
   acted: Record<string, boolean>;
   dayAI: Record<string, string>;

@@ -1,4 +1,4 @@
-import type { AppState, Member, MemberId, SavedPlace } from "./types";
+import type { AppState, ChatMessage, Member, MemberId, SavedPlace } from "./types";
 
 export const STORAGE_KEY = "anditopa-v2-leaflet";
 export const ALL = "all" as const;
@@ -139,11 +139,71 @@ export function findSavedPlace(
   return SAVED_PLACES[memberId].find((p) => p.name === placeName);
 }
 
+export const SEED_MESSAGES: ChatMessage[] = [
+  {
+    id: "m1",
+    from: "cora",
+    to: "family",
+    t: D(30, 7, 45),
+    kind: "text",
+    text: "Good morning mga anak! Nagdilig na ako ng halaman sa labas. Kumain na ba kayo?",
+  },
+  {
+    id: "m2",
+    from: "joy",
+    to: "family",
+    t: D(30, 8, 10),
+    kind: "sticker",
+    stickerId: "ingat",
+  },
+  {
+    id: "m3",
+    from: "miguel",
+    to: "family",
+    t: D(30, 9, 25),
+    kind: "text",
+    text: "Good morning po! Kakatapos lang ng shift dito sa Dubai. Miss ko na luto ni Lola!",
+  },
+  {
+    id: "m4",
+    from: "bea",
+    to: "family",
+    t: D(30, 11, 5),
+    kind: "text",
+    text: "Nasa library po ako ngayon, thesis grind 😅",
+  },
+  {
+    id: "m5",
+    from: "miguel",
+    to: "cora",
+    t: D(30, 10, 15),
+    kind: "text",
+    text: "La, nainom nyo na po ba maintenance medicine nyo today?",
+  },
+  {
+    id: "m6",
+    from: "cora",
+    to: "miguel",
+    t: D(30, 10, 32),
+    kind: "text",
+    text: "Oo apo, katatapos lang ng almusal. Ingat ka dyan sa Dubai ha!",
+  },
+  {
+    id: "m7",
+    from: "joy",
+    to: "bea",
+    t: D(30, 12, 10),
+    kind: "text",
+    text: "Bea wag kalimutan mag-lunch ha. Padalhan kita food later if busy ka!",
+  },
+];
+
 export function emptyState(viewer: MemberId = "joy"): AppState {
   return {
     viewer,
     now: NOW0,
     checkins: [],
+    messages: SEED_MESSAGES,
     contact: { cora: 0, bea: 0, joy: 0, miguel: 0 },
     acted: {},
     dayAI: {},

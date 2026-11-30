@@ -57,6 +57,21 @@ create table if not exists public.day_summaries (
   primary key (viewer_id, member_id)
 );
 
+create table if not exists public.messages (
+  id text primary key,
+  from_member text not null check (from_member in ('cora', 'bea', 'joy', 'miguel')),
+  to_thread text not null check (to_thread in ('family', 'cora', 'bea', 'joy', 'miguel')),
+  t integer not null,
+  kind text not null check (kind in ('text', 'voice', 'sticker', 'gif')),
+  text text,
+  audio_url text,
+  dur integer,
+  sticker_id text,
+  gif_url text,
+  gif_label text,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists idx_checkins_t on public.checkins(t asc);
 create index if not exists idx_sos_alerts_active on public.sos_alerts(active) where active = true;
 
@@ -66,6 +81,7 @@ alter table public.sos_alerts enable row level security;
 alter table public.member_status enable row level security;
 alter table public.alert_dismissals enable row level security;
 alter table public.day_summaries enable row level security;
+alter table public.messages enable row level security;
 
 -- Demo circle policies (adjust for authenticated users in production)
 drop policy if exists "Allow circle read checkins" on public.checkins;
@@ -105,6 +121,12 @@ create policy "Allow circle all alert_dismissals"
 drop policy if exists "Allow circle all day_summaries" on public.day_summaries;
 create policy "Allow circle all day_summaries"
   on public.day_summaries for all
+  using (true)
+  with check (true);
+
+drop policy if exists "Allow circle all messages" on public.messages;
+create policy "Allow circle all messages"
+  on public.messages for all
   using (true)
   with check (true);
 

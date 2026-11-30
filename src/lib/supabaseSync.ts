@@ -1,5 +1,5 @@
 import { getSupabaseClient } from "./supabase";
-import type { CheckIn, MemberId, Reaction, SOS } from "./types";
+import type { ChatMessage, CheckIn, MemberId, Reaction, SOS } from "./types";
 
 type CheckInRow = {
   id: string;
@@ -318,9 +318,78 @@ export function subscribeRemoteChanges(onChange: () => void): () => void {
       { event: "*", schema: "public", table: "day_summaries" },
       onChange
     )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "messages" },
+      onChange
+    )
     .subscribe();
 
   return () => {
     void sb.removeChannel(channel);
   };
+}
+
+type MessageRow = {
+  id: string;
+  from_member: MemberId;
+  to_thread: ChatMessage["to"];
+  t: number;
+  kind: ChatMessage["kind"];
+  text: string | null;
+  audio_url: string | null;
+  dur: number | null;
+  sticker_id: string | null;
+  gif_url: string | null;
+  gif_label: string | null;
+};
+
+export async function fetchRemoteMessages(): Promise<ChatMessage[] | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb
+      .from("messages")
+      .select("*")
+      .order("t", { ascending: true });
+    if (error || !data) return null;
+    return (data as MessageRow[]).map((r) => ({
+      id: r.id,
+      from: r.from_member,
+      to: r.to_thread,
+      t: r.t,
+      kind: r.kind,
+      text: r.text ?? undefined,
+      audioUrl: r.audio_url ?? undefined,
+      dur: r.dur ?? undefined,
+      stickerId: r.sticker_id ?? undefined,
+      gifUrl: r.gif_url ?? undefined,
+      gifLabel: r.gif_label ?? undefined,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertRemoteMessage(m: ChatMessage): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  try {
+    const { error } = await sb.from("messages").upsert({
+      id: m.id,
+      from_member: m.from,
+      to_thread: m.to,
+      t: m.t,
+      kind: m.kind,
+      text: m.text ?? null,
+      audio_url: m.audioUrl ?? null,
+      dur: m.dur ?? null,
+      sticker_id: m.stickerId ?? null,
+      gif_url: m.gifUrl ?? null,
+      gif_label: m.gifLabel ?? null,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
 }

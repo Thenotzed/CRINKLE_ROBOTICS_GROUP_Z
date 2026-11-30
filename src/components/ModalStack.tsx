@@ -12,7 +12,6 @@ import {
   MicOff,
   Phone,
   PhoneOff,
-  Send,
   ShieldCheck,
   Sparkles,
   Volume2,
@@ -22,6 +21,8 @@ import {
 import { ALL, dayOf, DOW, MEMBERS } from "@/lib/seed";
 import type {
   AppState,
+  ChatMessage,
+  ChatThreadId,
   CheckIn,
   LocalMediaEntry,
   MemberId,
@@ -42,13 +43,14 @@ import {
   when,
 } from "@/lib/wellbeingEngine";
 import { Avatar } from "./Avatar";
+import { ChatModal } from "./ChatModal";
 import { Thumb } from "./Thumb";
 
 export type ModalSpec =
   | { type: "detail"; checkinId: string }
   | { type: "day"; day: number; who: MemberId | null }
   | { type: "call"; memberId: MemberId; video: boolean }
-  | { type: "write"; memberId: MemberId }
+  | { type: "chat"; thread: ChatThreadId }
   | { type: "privacy" };
 
 type ModalStackProps = {
@@ -59,6 +61,8 @@ type ModalStackProps = {
   onOpenDetail: (checkinId: string) => void;
   onToggleReaction: (checkinId: string, kind: ReactionKind) => void;
   onReached: (memberId: MemberId, how: string) => void;
+  onSendMessage: (msg: Omit<ChatMessage, "id" | "from" | "t">) => void;
+  onCall: (memberId: MemberId, video?: boolean) => void;
 };
 
 function DetailModal({
@@ -533,91 +537,6 @@ function CallModal({
   );
 }
 
-function WriteModal({
-  memberId,
-  viewer,
-  onClose,
-  onReached,
-}: {
-  memberId: MemberId;
-  viewer: MemberId;
-  onClose: () => void;
-  onReached: (id: MemberId, how: string) => void;
-}) {
-  const member = MEMBERS[memberId];
-  const [text, setText] = useState("");
-  const quickReplies = [
-    `Kumusta ${firstName(memberId)}? Tawag ako mamaya!`,
-    "Kumain ka na ba? Ingat palagi.",
-    "Miss you! Nandito lang kami kung kailangan mo ng kausap.",
-  ];
-
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    onReached(memberId, "Messaged");
-    onClose();
-  };
-
-  return (
-    <div className="w-full max-w-md overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
-      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-        <div className="flex items-center gap-2.5">
-          <Avatar id={memberId} size={36} />
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Write to {member.name}
-            </h2>
-            <p className="text-xs text-slate-500">
-              From {MEMBERS[viewer].name}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close message composer"
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <form onSubmit={handleSend} className="space-y-3.5 p-5">
-        <div className="flex flex-wrap gap-1.5">
-          {quickReplies.map((q) => (
-            <button
-              key={q}
-              type="button"
-              onClick={() => setText(q)}
-              className="rounded-full bg-slate-100 px-3 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-sky-50 hover:text-[#007AFF]"
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-
-        <textarea
-          rows={3}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={`Write a warm note to ${member.name}…`}
-          className="w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-900 focus:border-[#007AFF] focus:bg-white focus:outline-none"
-        />
-
-        <button
-          type="submit"
-          disabled={!text.trim()}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#007AFF] py-3 text-sm font-bold text-white shadow-md transition active:scale-[0.98] disabled:opacity-50"
-        >
-          <Send className="h-4 w-4" />
-          Send Note &amp; Log Check-In
-        </button>
-      </form>
-    </div>
-  );
-}
-
 function PrivacyModal({
   state,
   onClose,
@@ -768,6 +687,8 @@ export function ModalStack({
   onOpenDetail,
   onToggleReaction,
   onReached,
+  onSendMessage,
+  onCall,
 }: ModalStackProps) {
   if (!modal) return null;
 
@@ -783,8 +704,8 @@ export function ModalStack({
         ? `day-${modal.day}-${modal.who ?? "all"}`
         : modal.type === "call"
           ? `call-${modal.memberId}`
-          : modal.type === "write"
-            ? `write-${modal.memberId}`
+          : modal.type === "chat"
+            ? `chat-${modal.thread}`
             : "privacy";
 
   return (
@@ -827,12 +748,14 @@ export function ModalStack({
           />
         )}
 
-        {modal.type === "write" && (
-          <WriteModal
-            memberId={modal.memberId}
+        {modal.type === "chat" && (
+          <ChatModal
+            initialThread={modal.thread}
             viewer={state.viewer}
+            messages={state.messages}
             onClose={onClose}
-            onReached={onReached}
+            onSendMessage={onSendMessage}
+            onCall={onCall}
           />
         )}
 
