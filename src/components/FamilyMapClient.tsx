@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
@@ -11,7 +11,7 @@ import {
   Tooltip,
   useMap,
 } from "react-leaflet";
-import { Check, Compass, Globe, Layers, Map as MapIcon, SunMoon } from "lucide-react";
+import { Compass } from "lucide-react";
 import {
   MAP_DEFAULT_CENTER,
   MAP_DEFAULT_ZOOM,
@@ -155,34 +155,6 @@ function MapController({
   return null;
 }
 
-type MapStyle = "auto" | "street" | "satellite";
-
-const MAP_STYLE_OPTIONS: ReadonlyArray<{
-  id: MapStyle;
-  label: string;
-  desc: string;
-  swatch: string;
-}> = [
-  {
-    id: "auto",
-    label: "Auto",
-    desc: "Day / Night",
-    swatch: "linear-gradient(135deg, #bae6fd 50%, #1e293b 50%)",
-  },
-  {
-    id: "street",
-    label: "Street",
-    desc: "Detailed roads",
-    swatch: "linear-gradient(135deg, #e2e8f0 0%, #bfdbfe 100%)",
-  },
-  {
-    id: "satellite",
-    label: "Satellite",
-    desc: "Aerial view",
-    swatch: "linear-gradient(135deg, #14532d 0%, #1e3a5f 100%)",
-  },
-];
-
 function RecenterButton({
   onResetFocus,
 }: {
@@ -199,7 +171,7 @@ function RecenterButton({
       }}
       aria-label="Center map"
       title="Center on Cavite & Metro Manila"
-      className="flex h-11 w-11 items-center justify-center rounded-[18px] bg-white/95 text-slate-700 shadow-[0_6px_20px_rgba(15,23,42,0.14)] ring-1 ring-black/5 backdrop-blur-md transition active:scale-95 hover:bg-white"
+      className="pressable flex h-11 w-11 items-center justify-center rounded-[18px] bg-white/95 text-slate-700 shadow-[0_6px_20px_rgba(15,23,42,0.14)] ring-1 ring-black/5 backdrop-blur-md transition-colors duration-150 hover:bg-white"
     >
       <Compass className="h-5 w-5 text-[#007AFF]" />
     </button>
@@ -214,28 +186,6 @@ export function FamilyMapClient({
   onOpenCheckIn,
 }: FamilyMapProps) {
   const viewer = state.viewer;
-  const [mapStyle, setMapStyle] = useState<MapStyle>("auto");
-  const [styleMenuOpen, setStyleMenuOpen] = useState(false);
-  const styleMenuRef = useRef<HTMLDivElement | null>(null);
-
-  const isNight = useMemo(() => {
-    const hour = new Date().getHours();
-    return hour < 6 || hour >= 18;
-  }, []);
-
-  useEffect(() => {
-    if (!styleMenuOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (
-        styleMenuRef.current &&
-        !styleMenuRef.current.contains(e.target as Node)
-      ) {
-        setStyleMenuOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [styleMenuOpen]);
 
   // Latest visible pin per non-abroad member
   const memberPins = useMemo(() => {
@@ -281,40 +231,11 @@ export function FamilyMapClient({
         scrollWheelZoom={true}
         className="h-full w-full"
       >
-        {mapStyle === "satellite" ? (
-          <>
-            <TileLayer
-              key="satellite-base"
-              attribution="Tiles &copy; Esri"
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-              maxZoom={19}
-            />
-            <TileLayer
-              key="satellite-labels"
-              attribution=""
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
-              maxZoom={19}
-            />
-          </>
-        ) : mapStyle === "street" ? (
-          <TileLayer
-            key="street-osm"
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            maxZoom={19}
-          />
-        ) : (
-          <TileLayer
-            key={isNight ? "auto-dark" : "auto-voyager"}
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; CARTO'
-            url={
-              isNight
-                ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-                : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-            }
-            maxZoom={19}
-          />
-        )}
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          maxZoom={19}
+        />
 
         <MapController state={state} focus={focus} flyTarget={flyTarget} />
 
@@ -400,86 +321,12 @@ export function FamilyMapClient({
           </Marker>
         )}
 
-        {/* Floating Map Controls (Map Type Picker + Center Compass) slightly above the drawer */}
+        {/* Floating Recenter Compass Control slightly above the drawer */}
         <div
-          ref={styleMenuRef}
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           className="pointer-events-auto absolute right-3 bottom-[246px] z-[400] flex flex-col items-end gap-2"
         >
-          {styleMenuOpen && (
-            <div
-              role="menu"
-              aria-label="Select map type"
-              className="animate-popover-in mb-1 w-48 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl"
-              style={{ transformOrigin: "bottom right" }}
-            >
-              <p className="px-2.5 py-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
-                Map Type
-              </p>
-              {MAP_STYLE_OPTIONS.map((opt) => {
-                const active = mapStyle === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={active}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMapStyle(opt.id);
-                      setStyleMenuOpen(false);
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition ${
-                      active
-                        ? "bg-sky-50 font-bold text-[#007AFF]"
-                        : "font-medium text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    <span
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-black/10 text-white shadow-xs"
-                      style={{ background: opt.swatch }}
-                    >
-                      {opt.id === "auto" ? (
-                        <SunMoon className="h-3.5 w-3.5 text-slate-900 drop-shadow-xs" />
-                      ) : opt.id === "street" ? (
-                        <MapIcon className="h-3.5 w-3.5 text-slate-800" />
-                      ) : (
-                        <Globe className="h-3.5 w-3.5 text-white" />
-                      )}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate">{opt.label}</p>
-                      <p className="truncate text-[10px] font-normal text-slate-400">
-                        {opt.desc}
-                      </p>
-                    </div>
-                    {active && <Check className="h-4 w-4 shrink-0 text-[#007AFF]" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setStyleMenuOpen((o) => !o);
-            }}
-            aria-haspopup="menu"
-            aria-expanded={styleMenuOpen}
-            aria-label="Choose map type"
-            title={`Map Type: ${mapStyle}`}
-            className={`flex h-11 w-11 items-center justify-center rounded-[18px] shadow-[0_6px_20px_rgba(15,23,42,0.14)] ring-1 ring-black/5 backdrop-blur-md transition active:scale-95 ${
-              styleMenuOpen
-                ? "bg-[#007AFF] text-white"
-                : "bg-white/95 text-slate-800 hover:bg-white"
-            }`}
-          >
-            <Layers className="h-5 w-5" strokeWidth={1.85} />
-          </button>
-
           <RecenterButton onResetFocus={() => onFocus(null)} />
         </div>
       </MapContainer>
