@@ -58,6 +58,7 @@ import { CheckInModal, type PostCheckInPayload } from "./CheckInModal";
 import { FamilyMap, type FlyTarget } from "./FamilyMap";
 import { MemoriesView } from "./MemoriesView";
 import { ModalStack, type ModalSpec } from "./ModalStack";
+import { StoryViewerModal } from "./StoryViewerModal";
 
 function loadSavedViewer(): MemberId {
   if (typeof window === "undefined") return "joy";
@@ -84,6 +85,10 @@ export function AnditoPaApp() {
   const [composerDirectedTo, setComposerDirectedTo] =
     useState<MemberId | null>(null);
   const [activeModal, setActiveModal] = useState<ModalSpec | null>(null);
+  const [storyQueue, setStoryQueue] = useState<{
+    ids: string[];
+    initialIndex: number;
+  } | null>(null);
   const [mediaMap, setMediaMap] = useState<Record<string, LocalMediaEntry>>({});
 
   const [aiLoading, setAiLoading] = useState(false);
@@ -808,6 +813,13 @@ export function AnditoPaApp() {
               onOpenCheckIn={(checkinId) =>
                 setActiveModal({ type: "detail", checkinId })
               }
+              onOpenMemberStories={(memberId) => {
+                const ids = visibleFor(state, state.viewer)
+                  .filter((c) => c.by === memberId)
+                  .slice(0, 10)
+                  .map((c) => c.id);
+                if (ids.length > 0) setStoryQueue({ ids, initialIndex: 0 });
+              }}
             />
           </div>
 
@@ -836,6 +848,9 @@ export function AnditoPaApp() {
             onOpenCheckIn={(checkinId) =>
               setActiveModal({ type: "detail", checkinId })
             }
+            onOpenStories={(ids, initialIndex) => {
+              if (ids.length > 0) setStoryQueue({ ids, initialIndex });
+            }}
             onOpenDay={(day, who) => setActiveModal({ type: "day", day, who })}
             onCall={(memberId, video = false) =>
               setActiveModal({ type: "call", memberId, video })
@@ -954,6 +969,28 @@ export function AnditoPaApp() {
           onToggleReaction={handleToggleReaction}
           onReached={handleReached}
         />
+
+        {/* TAP-THROUGH FULL-SCREEN STORY VIEWER */}
+        {storyQueue && (
+          <StoryViewerModal
+            stories={storyQueue.ids
+              .map((id) => state.checkins.find((c) => c.id === id))
+              .filter((c): c is CheckIn => Boolean(c))}
+            initialIndex={storyQueue.initialIndex}
+            viewer={state.viewer}
+            now={state.now}
+            mediaMap={mediaMap}
+            onClose={() => setStoryQueue(null)}
+            onToggleReaction={handleToggleReaction}
+            onOpenDetail={(checkinId) =>
+              setActiveModal({ type: "detail", checkinId })
+            }
+            onFocusMember={(memberId) => {
+              setTab("map");
+              setFocus(memberId);
+            }}
+          />
+        )}
       </div>
     </div>
   );

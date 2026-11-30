@@ -39,6 +39,7 @@ export const MEMBERS: Record<MemberId, Member> = {
       "https://images.unsplash.com/photo-1581579438747-1dc8d17bbce4?auto=format&fit=crop&w=256&h=256&q=80",
     accent: "#ea580c",
     g: "linear-gradient(160deg,#fb923c,#ea580c)",
+    timeZone: "Asia/Manila",
   },
   bea: {
     id: "bea",
@@ -50,6 +51,7 @@ export const MEMBERS: Record<MemberId, Member> = {
       "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=256&h=256&q=80",
     accent: "#2563eb",
     g: "linear-gradient(160deg,#60a5fa,#2563eb)",
+    timeZone: "Asia/Manila",
   },
   joy: {
     id: "joy",
@@ -61,6 +63,7 @@ export const MEMBERS: Record<MemberId, Member> = {
       "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=256&h=256&q=80",
     accent: "#0d9488",
     g: "linear-gradient(160deg,#2dd4bf,#0d9488)",
+    timeZone: "Asia/Manila",
   },
   miguel: {
     id: "miguel",
@@ -72,6 +75,7 @@ export const MEMBERS: Record<MemberId, Member> = {
       "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&h=256&q=80",
     accent: "#d97706",
     g: "linear-gradient(160deg,#fbbf24,#d97706)",
+    timeZone: "Asia/Dubai",
     abroad: true,
   },
 };

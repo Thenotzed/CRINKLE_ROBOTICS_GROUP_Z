@@ -41,6 +41,7 @@ export type FamilyMapProps = {
   flyTarget: FlyTarget;
   onFocus: (id: MemberId | null) => void;
   onOpenCheckIn: (checkinId: string) => void;
+  onOpenMemberStories?: (memberId: MemberId) => void;
 };
 
 function escapeHtml(str: string): string {
@@ -212,6 +213,7 @@ export function FamilyMapClient({
   flyTarget,
   onFocus,
   onOpenCheckIn,
+  onOpenMemberStories,
 }: FamilyMapProps) {
   const viewer = state.viewer;
   const [mapStyle, setMapStyle] = useState<MapStyle>("auto");
@@ -372,7 +374,11 @@ export function FamilyMapClient({
               eventHandlers={{
                 click: () => {
                   if (isFocused) {
-                    onOpenCheckIn(pin.checkin.id);
+                    if (onOpenMemberStories) {
+                      onOpenMemberStories(pin.id);
+                    } else {
+                      onOpenCheckIn(pin.checkin.id);
+                    }
                   } else {
                     onFocus(pin.id);
                   }
