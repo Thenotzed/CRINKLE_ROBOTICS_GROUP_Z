@@ -352,29 +352,12 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
         aria-label="Family check-ins sheet"
         className="pointer-events-auto absolute inset-x-0 top-0 z-[500] flex flex-col rounded-t-[28px] border-t border-white/80 bg-white/95 shadow-[0_-10px_36px_rgba(15,23,42,0.16)] backdrop-blur-xl will-change-transform"
       >
-        {/* Drag Handle + Quick Snap Controls */}
+        {/* Drag Handle */}
         <div
           ref={handleRef}
-          className="flex shrink-0 cursor-grab flex-col items-center pt-2.5 pb-2 active:cursor-grabbing touch-none"
+          className="flex shrink-0 cursor-grab items-center justify-center py-3 active:cursor-grabbing touch-none"
         >
           <span className="h-1.5 w-11 rounded-full bg-slate-300" />
-          <div className="mt-2 flex items-center gap-1.5">
-            {(["peek", "half", "full"] as Detent[]).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => sheetTo(d)}
-                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold capitalize transition ${
-                  detent === d
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                }`}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
         </div>
 
         {/* Scrollable Sheet Content */}
