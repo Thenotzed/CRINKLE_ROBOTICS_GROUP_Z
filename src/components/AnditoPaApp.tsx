@@ -33,6 +33,13 @@ import {
   visibleFor,
   when,
 } from "@/lib/wellbeingEngine";
+import {
+  fetchActiveRemoteSos,
+  fetchRemoteCheckIns,
+  syncRemoteSos,
+  updateRemoteReactions,
+  upsertRemoteCheckIn,
+} from "@/lib/supabaseSync";
 import { Avatar } from "./Avatar";
 import { BottomSheet, type BottomSheetHandle } from "./BottomSheet";
 import { CheckInModal, type PostCheckInPayload } from "./CheckInModal";
@@ -88,13 +95,39 @@ export function AnditoPaApp() {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const bannerTimerRef = useRef<number>(0);
 
-  // Hydrate persisted state from localStorage
+  // Hydrate persisted state from localStorage and sync with Supabase if tables exist
   useEffect(() => {
+    let cancelled = false;
     const id = window.setTimeout(() => {
       setState(loadPersistedState());
       setHydrated(true);
+      void (async () => {
+        const [remoteCheckIns, remoteSos] = await Promise.all([
+          fetchRemoteCheckIns(),
+          fetchActiveRemoteSos(),
+        ]);
+        if (cancelled) return;
+        if ((remoteCheckIns && remoteCheckIns.length > 0) || remoteSos) {
+          setState((prev) => {
+            const byId = new Map(prev.checkins.map((c) => [c.id, c]));
+            if (remoteCheckIns) {
+              for (const rc of remoteCheckIns) {
+                byId.set(rc.id, rc);
+              }
+            }
+            return {
+              ...prev,
+              checkins: Array.from(byId.values()),
+              sos: remoteSos ?? prev.sos,
+            };
+          });
+        }
+      })();
     }, 0);
-    return () => window.clearTimeout(id);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
   }, []);
 
   // Save state to localStorage on change
@@ -228,6 +261,7 @@ export function AnditoPaApp() {
               // ignore
             }
           }
+          void updateRemoteReactions(checkinId, list);
           return { ...c, reactions: list };
         });
         return { ...prev, checkins };
@@ -248,17 +282,19 @@ export function AnditoPaApp() {
       place: string,
       isLiveGps: boolean
     ) => {
+      const nextSos = {
+        by: v,
+        t: state.now,
+        place,
+        lat,
+        lng,
+        isLiveGps,
+      };
       setState((prev) => ({
         ...prev,
-        sos: {
-          by: v,
-          t: prev.now,
-          place,
-          lat,
-          lng,
-          isLiveGps,
-        },
+        sos: { ...nextSos, t: prev.now },
       }));
+      void syncRemoteSos(nextSos);
       try {
         navigator.vibrate?.([40, 30, 60]);
       } catch {
@@ -299,6 +335,7 @@ export function AnditoPaApp() {
 
   const handleMarkSafe = useCallback(() => {
     setState((prev) => ({ ...prev, sos: null }));
+    void syncRemoteSos(null);
     showBanner("Glad you're safe! SOS alert cleared for Pamilya Santos.", "success");
   }, [showBanner]);
 
@@ -339,6 +376,8 @@ export function AnditoPaApp() {
           engine: payload.engine,
           reactions: [],
         };
+
+        void upsertRemoteCheckIn(nextCheckIn);
 
         return {
           ...prev,
