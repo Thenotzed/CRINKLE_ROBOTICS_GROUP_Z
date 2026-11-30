@@ -389,12 +389,12 @@ export function CheckInModal({
 
   return (
     <div
-      className="fixed inset-0 z-[1200] flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4"
+      className="animate-backdrop-in fixed inset-0 z-[1200] flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="New Check-In"
     >
-      <div className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+      <div className="animate-sheet-up flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -549,7 +549,7 @@ export function CheckInModal({
                     className="h-full w-full object-cover"
                   />
                   {selfie && (
-                    <div className="absolute top-3 left-3 h-20 w-16 overflow-hidden rounded-xl border-2 border-white shadow-lg">
+                    <div className="animate-pop absolute top-3 left-3 h-20 w-16 overflow-hidden rounded-xl border-2 border-white shadow-lg">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={selfie}

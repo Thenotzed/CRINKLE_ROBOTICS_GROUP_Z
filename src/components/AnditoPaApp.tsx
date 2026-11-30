@@ -81,6 +81,7 @@ export function AnditoPaApp() {
   const [mediaMap, setMediaMap] = useState<Record<string, LocalMediaEntry>>({});
 
   const [aiLoading, setAiLoading] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [banner, setBanner] = useState<{
     text: string;
     tone: "default" | "sos" | "success";
@@ -211,6 +212,8 @@ export function AnditoPaApp() {
   };
 
   const handleResetDemo = async () => {
+    if (resetting) return;
+    setResetting(true);
     setActiveModal(null);
     setComposerOpen(false);
     showBanner("Resetting Supabase database…");
@@ -231,6 +234,8 @@ export function AnditoPaApp() {
       showBanner("Supabase database reset to Pamilya Santos defaults.", "success");
     } catch {
       showBanner("Could not reset Supabase database.");
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -525,13 +530,17 @@ export function AnditoPaApp() {
               <span className="max-w-[78px] truncate">
                 {MEMBERS[state.viewer].name}
               </span>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-slate-500 transition-transform duration-200 ${
+                  viewerMenuOpen ? "rotate-180" : ""
+                }`}
+              />
             </button>
 
             {viewerMenuOpen && (
               <div
                 role="menu"
-                className="absolute top-12 left-0 w-56 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl"
+                className="animate-popover-in absolute top-12 left-0 w-56 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl"
               >
                 <p className="px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
                   Viewing as
@@ -567,8 +576,11 @@ export function AnditoPaApp() {
           </div>
 
           {/* Center Circle Pill */}
-          <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/80 bg-white/90 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md">
+            <span className="relative flex h-2 w-2 items-center justify-center">
+              <span className="animate-live-pulse absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+            </span>
             <span className="hidden xs:inline sm:inline">Pamilya Santos</span>
             <span className="xs:hidden sm:hidden">Andito Pa</span>
           </div>
@@ -587,11 +599,16 @@ export function AnditoPaApp() {
             <button
               type="button"
               onClick={handleResetDemo}
+              disabled={resetting}
               aria-label="Reset Demo Data"
               title="Reset Demo Data"
-              className="flex h-9 items-center gap-1 rounded-full border border-white/80 bg-white/92 px-2.5 text-[11px] font-bold text-slate-700 shadow-lg backdrop-blur-md transition active:scale-95 hover:bg-white"
+              className="flex h-9 items-center gap-1 rounded-full border border-white/80 bg-white/92 px-2.5 text-[11px] font-bold text-slate-700 shadow-lg backdrop-blur-md transition active:scale-95 hover:bg-white disabled:opacity-70"
             >
-              <RotateCcw className="h-3.5 w-3.5 text-slate-600" />
+              <RotateCcw
+                className={`h-3.5 w-3.5 text-slate-600 transition-transform ${
+                  resetting ? "animate-spin" : ""
+                }`}
+              />
               <span className="hidden sm:inline">Reset</span>
             </button>
           </div>
@@ -600,9 +617,10 @@ export function AnditoPaApp() {
         {/* TOAST / CONFIRMATION BANNER */}
         {banner && (
           <div
+            key={banner.text}
             role="status"
             aria-live="polite"
-            className={`pointer-events-none absolute top-[62px] right-3 left-3 z-[900] flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-semibold shadow-xl backdrop-blur-md ${
+            className={`animate-toast-in pointer-events-none absolute top-[62px] right-3 left-3 z-[900] flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-semibold shadow-xl backdrop-blur-md ${
               banner.tone === "sos"
                 ? "bg-red-600 text-white"
                 : banner.tone === "success"
@@ -694,12 +712,21 @@ export function AnditoPaApp() {
               setActiveModal(null);
               setTab("map");
             }}
-            className={`flex flex-col items-center gap-1 px-4 py-1 text-[11px] font-semibold transition ${
+            className={`group relative flex flex-col items-center gap-1 px-4 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-90 ${
               tab === "map" ? "text-[#007AFF]" : "text-slate-400 hover:text-slate-600"
             }`}
           >
-            <MapPin className="h-5 w-5" />
-            Map
+            <MapPin
+              className={`h-5 w-5 transition-transform duration-200 ${
+                tab === "map" ? "scale-110" : "group-hover:scale-105"
+              }`}
+            />
+            <span>Map</span>
+            <span
+              className={`h-1 w-1 rounded-full bg-[#007AFF] transition-all duration-200 ${
+                tab === "map" ? "scale-100 opacity-100" : "scale-0 opacity-0"
+              }`}
+            />
           </button>
 
           {/* Raised Center Check-In Camera Button */}
@@ -710,10 +737,10 @@ export function AnditoPaApp() {
               setComposerDirectedTo(null);
               setComposerOpen(true);
             }}
-            className="-mt-7 flex flex-col items-center gap-1"
+            className="group -mt-7 flex flex-col items-center gap-1"
           >
-            <span className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#007AFF] text-white shadow-xl shadow-[#007AFF]/35 transition active:scale-90 hover:bg-[#0066d6]">
-              <Camera className="h-6 w-6" />
+            <span className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#007AFF] text-white shadow-xl shadow-[#007AFF]/35 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:bg-[#0066d6] group-hover:shadow-2xl group-hover:shadow-[#007AFF]/45 group-active:scale-90">
+              <Camera className="h-6 w-6 transition-transform duration-200 group-hover:scale-105" />
             </span>
             <span className="text-[11px] font-bold text-slate-800">
               Check in
@@ -728,14 +755,23 @@ export function AnditoPaApp() {
               setActiveModal(null);
               setTab("memories");
             }}
-            className={`flex flex-col items-center gap-1 px-4 py-1 text-[11px] font-semibold transition ${
+            className={`group relative flex flex-col items-center gap-1 px-4 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-90 ${
               tab === "memories"
                 ? "text-[#007AFF]"
                 : "text-slate-400 hover:text-slate-600"
             }`}
           >
-            <Calendar className="h-5 w-5" />
-            Memories
+            <Calendar
+              className={`h-5 w-5 transition-transform duration-200 ${
+                tab === "memories" ? "scale-110" : "group-hover:scale-105"
+              }`}
+            />
+            <span>Memories</span>
+            <span
+              className={`h-1 w-1 rounded-full bg-[#007AFF] transition-all duration-200 ${
+                tab === "memories" ? "scale-100 opacity-100" : "scale-0 opacity-0"
+              }`}
+            />
           </button>
         </nav>
 

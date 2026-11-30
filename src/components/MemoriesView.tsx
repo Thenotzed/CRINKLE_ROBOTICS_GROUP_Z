@@ -40,7 +40,7 @@ export function MemoriesView({
     : MEMBER_IDS.filter((id) => daysActive(state, id, viewer, 7) >= 5).length;
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-[#f4f5f7] px-4 pt-[76px] pb-28">
+    <div className="animate-fade-up h-full w-full overflow-y-auto bg-[#f4f5f7] px-4 pt-[76px] pb-28">
       <div className="mb-4">
         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
           Memories
@@ -60,7 +60,7 @@ export function MemoriesView({
           type="button"
           aria-pressed={!who}
           onClick={() => onSelectWho(null)}
-          className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+          className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-all duration-150 active:scale-95 ${
             !who
               ? "bg-slate-900 text-white shadow-sm"
               : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
@@ -78,7 +78,7 @@ export function MemoriesView({
               type="button"
               aria-pressed={selected}
               onClick={() => onSelectWho(id)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3.5 pl-1.5 text-xs font-semibold transition ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3.5 pl-1.5 text-xs font-semibold transition-all duration-150 active:scale-95 ${
                 selected
                   ? "bg-[#007AFF] text-white shadow-sm"
                   : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
@@ -139,7 +139,7 @@ export function MemoriesView({
           <span>S</span>
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5">
+        <div key={who ?? "all"} className="animate-fade-up grid grid-cols-7 gap-1.5">
           {Array.from({ length: lead }, (_, i) => (
             <span key={`lead-${i}`} />
           ))}
@@ -156,13 +156,15 @@ export function MemoriesView({
                   type="button"
                   onClick={() => onOpenDay(d, who)}
                   aria-label={`November ${d}, ${cs.length} check-ins`}
-                  className={`relative aspect-[4/5] w-full overflow-hidden rounded-xl transition active:scale-95 ${
+                  className={`group relative aspect-[4/5] w-full overflow-hidden rounded-xl transition-all duration-200 hover:shadow-md active:scale-95 ${
                     d === TODAY
                       ? "ring-2 ring-[#007AFF] ring-offset-1"
                       : "ring-1 ring-slate-200"
                   }`}
                 >
-                  <Thumb checkin={primary} />
+                  <div className="h-full w-full transition-transform duration-300 group-hover:scale-105">
+                    <Thumb checkin={primary} />
+                  </div>
                   <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent px-1 pt-3 pb-1 text-left text-[11px] font-bold text-white">
                     {d}
                   </span>

@@ -77,6 +77,15 @@ function DetailModal({
   const poster = MEMBERS[checkin.by];
   const imgUrl = getCheckInImage(checkin);
   const moodMeta = MOOD_META[checkin.mood];
+  const [poppedKind, setPoppedKind] = useState<ReactionKind | null>(null);
+
+  const handleReact = (kind: ReactionKind) => {
+    setPoppedKind(kind);
+    onToggleReaction(checkin.id, kind);
+    window.setTimeout(() => {
+      setPoppedKind((cur) => (cur === kind ? null : cur));
+    }, 340);
+  };
 
   return (
     <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
@@ -241,12 +250,14 @@ function DetailModal({
                 <button
                   key={kind}
                   type="button"
-                  onClick={() => onToggleReaction(checkin.id, kind)}
+                  onClick={() => handleReact(kind)}
                   aria-pressed={mine}
-                  className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border py-2.5 text-xs font-semibold transition active:scale-95 ${
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border py-2.5 text-xs font-semibold transition-all duration-150 active:scale-90 ${
+                    poppedKind === kind ? "animate-pop" : ""
+                  } ${
                     mine
                       ? "border-[#007AFF] bg-[#007AFF] text-white shadow-sm"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                   }`}
                 >
                   <span className="flex items-center gap-1">
@@ -415,12 +426,27 @@ function CallModal({
       <p className="text-xs font-semibold tracking-wider text-sky-400 uppercase">
         {video ? "Family Video Call" : "Family Voice Call"}
       </p>
-      <div className="mt-5">
-        <Avatar id={memberId} size={88} ringColor="#38bdf8" />
+      <div className="relative mt-5 flex items-center justify-center">
+        {!connected && (
+          <>
+            <span className="animate-live-pulse pointer-events-none absolute h-24 w-24 rounded-full border-2 border-sky-400/70" />
+            <span
+              className="animate-live-pulse pointer-events-none absolute h-24 w-24 rounded-full border-2 border-sky-300/50"
+              style={{ animationDelay: "0.75s" }}
+            />
+          </>
+        )}
+        <Avatar id={memberId} size={88} ringColor={connected ? "#34d399" : "#38bdf8"} />
       </div>
       <h2 className="mt-4 text-xl font-bold">{member.name}</h2>
       <p className="mt-1 text-xs text-slate-400">{member.role}</p>
-      <p className="mt-3 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+      <p
+        className={`mt-3 rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-300 ${
+          connected
+            ? "bg-emerald-500/20 text-emerald-300"
+            : "bg-white/10 text-sky-300"
+        }`}
+      >
         {connected ? `Connected · ${mins}:${secs}` : "Ringing…"}
       </p>
 
@@ -710,14 +736,26 @@ export function ModalStack({
       ? state.checkins.find((c) => c.id === modal.checkinId)
       : undefined;
 
+  const modalKey =
+    modal.type === "detail"
+      ? `detail-${modal.checkinId}`
+      : modal.type === "day"
+        ? `day-${modal.day}-${modal.who ?? "all"}`
+        : modal.type === "call"
+          ? `call-${modal.memberId}`
+          : modal.type === "write"
+            ? `write-${modal.memberId}`
+            : "privacy";
+
   return (
     <div
-      className="fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4"
+      className="animate-backdrop-in fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
       role="presentation"
     >
       <div
-        className="flex w-full justify-center"
+        key={modalKey}
+        className="animate-sheet-up flex w-full justify-center"
         onClick={(e) => e.stopPropagation()}
       >
         {modal.type === "detail" && checkin && (
