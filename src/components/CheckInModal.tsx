@@ -58,6 +58,17 @@ type ComposerMode = "voice" | "photo" | "quick";
 
 const MAX_VOICE_SECONDS = 45;
 
+const MODES: ComposerMode[] = ["voice", "photo", "quick"];
+const MODE_TABS: Array<{
+  id: ComposerMode;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "voice", label: "Speak", icon: Mic },
+  { id: "photo", label: "Photo", icon: Camera },
+  { id: "quick", label: "Quick Note", icon: MessageCircleHeart },
+];
+
 const QUICK_PRESETS = [
   { emoji: "😊", label: "I'm okay today!", text: "Okay lang ako today, wag kayo mag-alala!" },
   { emoji: "🍽️", label: "Just finished eating", text: "Kumain na ako, kumain na ba kayo?" },
@@ -677,56 +688,41 @@ export function CheckInModal({
           onSubmit={handleSubmit}
           className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
         >
-          {/* 3 Big, Senior-Friendly Mode Cards */}
+          {/* 3 Big, Senior-Friendly Mode Cards (sliding selection thumb) */}
           <div
-            className="grid grid-cols-3 gap-2"
+            className="relative grid grid-cols-3 gap-1 rounded-[22px] bg-slate-100 p-1"
             role="tablist"
             aria-label="Choose how to check in"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "voice"}
-              onClick={() => switchMode("voice")}
-              className={`flex min-h-[74px] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 px-2 py-3 text-sm font-bold transition-all active:scale-95 ${
-                mode === "voice"
-                  ? "border-[#007AFF] bg-sky-50 text-[#007AFF] shadow-xs"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <Mic className="h-6 w-6" />
-              <span>Speak</span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "photo"}
-              onClick={() => switchMode("photo")}
-              className={`flex min-h-[74px] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 px-2 py-3 text-sm font-bold transition-all active:scale-95 ${
-                mode === "photo"
-                  ? "border-[#007AFF] bg-sky-50 text-[#007AFF] shadow-xs"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <Camera className="h-6 w-6" />
-              <span>Photo</span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "quick"}
-              onClick={() => switchMode("quick")}
-              className={`flex min-h-[74px] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 px-2 py-3 text-sm font-bold transition-all active:scale-95 ${
-                mode === "quick"
-                  ? "border-[#007AFF] bg-sky-50 text-[#007AFF] shadow-xs"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <MessageCircleHeart className="h-6 w-6" />
-              <span>Quick Note</span>
-            </button>
+            <span
+              aria-hidden="true"
+              className="segment-thumb absolute top-1 bottom-1 left-1 w-[calc((100%-1rem)/3)] rounded-[18px] bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.18)] ring-2 ring-primary"
+              style={{
+                transform: `translateX(calc(${MODES.indexOf(mode)} * (100% + 0.25rem)))`,
+              }}
+            />
+            {MODE_TABS.map(({ id, label, icon: Icon }) => {
+              const active = mode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => switchMode(id)}
+                  className={`relative z-10 flex min-h-[74px] flex-col items-center justify-center gap-1.5 rounded-[18px] px-2 py-3 text-sm font-bold transition-[color,transform] duration-200 active:scale-95 ${
+                    active ? "text-primary-ink" : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon
+                    className={`h-6 w-6 transition-transform duration-300 ease-[cubic-bezier(0.34,1.36,0.64,1)] ${
+                      active ? "scale-110" : "scale-100"
+                    }`}
+                  />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* MODE 1: SPEAK (LIVE VOICE-NOTE + MULTIMODAL AUDIO AI) */}
@@ -740,7 +736,7 @@ export function CheckInModal({
                 className="hidden"
               />
 
-              <div className="flex flex-col items-center rounded-3xl border border-slate-200 bg-gradient-to-b from-sky-50/70 to-white px-4 py-6 text-center">
+              <div className="flex flex-col items-center rounded-3xl border border-primary-line/60 bg-gradient-to-b from-primary-soft to-white px-4 py-6 text-center">
                 {!audioPlaybackUrl ? (
                   <>
                     <div className="relative flex items-center justify-center">
@@ -761,16 +757,16 @@ export function CheckInModal({
                             ? "Stop recording voice note"
                             : "Tap to start speaking"
                         }
-                        className={`relative z-10 flex h-[88px] w-[88px] items-center justify-center rounded-full text-white shadow-xl transition-all active:scale-90 ${
+                        className={`relative z-10 flex h-[88px] w-[88px] items-center justify-center rounded-full shadow-xl transition-[background-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.34,1.36,0.64,1)] active:scale-90 ${
                           recording
-                            ? "bg-red-600 shadow-red-500/40"
-                            : "bg-[#007AFF] shadow-[#007AFF]/35 hover:bg-[#0066d6]"
+                            ? "scale-95 bg-red-600 text-white shadow-red-500/40"
+                            : "bg-primary text-on-brand shadow-primary/40 hover:scale-105 hover:bg-primary-hover"
                         }`}
                       >
                         {recording ? (
-                          <Square className="h-8 w-8 fill-white" />
+                          <Square className="animate-pop h-8 w-8 fill-white" />
                         ) : (
-                          <Mic className="h-9 w-9" />
+                          <Mic className="animate-pop h-9 w-9" />
                         )}
                       </button>
                     </div>
@@ -794,8 +790,8 @@ export function CheckInModal({
                       {waveBars.map((height, idx) => (
                         <span
                           key={idx}
-                          className={`w-1.5 rounded-full transition-all duration-100 ${
-                            recording ? "bg-red-500" : "bg-slate-200"
+                          className={`w-1.5 rounded-full transition-[height,background-color] duration-100 ease-out ${
+                            recording ? "bg-red-500" : "bg-primary-line"
                           }`}
                           style={{
                             height: `${recording ? height : 18}%`,
@@ -815,9 +811,9 @@ export function CheckInModal({
                     )}
                   </>
                 ) : (
-                  <div className="w-full space-y-3">
+                  <div className="animate-fade-up w-full space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary/30 px-3 py-1 text-xs font-bold text-secondary-ink">
                         <Check className="h-3.5 w-3.5" />
                         Voice note ready ({formatTimer(durSec || recordSeconds)})
                       </span>
@@ -842,7 +838,7 @@ export function CheckInModal({
                 )}
 
                 {voiceError && (
-                  <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                  <p className="mt-3 animate-fade-up rounded-xl bg-highlight-soft px-3 py-2 text-xs font-medium text-highlight-ink ring-1 ring-highlight-line">
                     {voiceError}
                   </p>
                 )}
@@ -879,7 +875,7 @@ export function CheckInModal({
                     className="h-full w-full object-cover"
                   />
                   {capturingSelfie && (
-                    <span className="absolute top-3 left-3 rounded-full bg-[#007AFF] px-3 py-1 text-xs font-bold text-white shadow">
+                    <span className="absolute top-3 left-3 animate-fade-up rounded-full bg-primary px-3 py-1 text-xs font-bold text-on-brand shadow">
                       Take your selfie
                     </span>
                   )}
@@ -923,7 +919,7 @@ export function CheckInModal({
                         type="button"
                         onClick={handleCaptureSnapshot}
                         aria-label="Take photo"
-                        className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-[#007AFF] text-white shadow-lg transition active:scale-90"
+                        className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-primary text-on-brand shadow-lg transition active:scale-90"
                       >
                         <Camera className="h-7 w-7" />
                       </button>
@@ -942,7 +938,7 @@ export function CheckInModal({
                   )}
                 </div>
               ) : thumb ? (
-                <div className="space-y-2.5">
+                <div className="animate-fade-up space-y-2.5">
                   <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -987,7 +983,7 @@ export function CheckInModal({
                   {/* Gentle optional selfie pill (only shown once photo exists) */}
                   <div className="flex items-center justify-between rounded-2xl bg-slate-50 px-3.5 py-2.5">
                     <span className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                      <UserPlus className="h-4 w-4 text-[#007AFF]" />
+                      <UserPlus className="h-4 w-4 text-primary-ink" />
                       {selfie ? "Selfie added!" : "Add a small selfie too? (optional)"}
                     </span>
                     <button
@@ -997,7 +993,7 @@ export function CheckInModal({
                         setCameraFacing("user");
                         setCameraOpen(true);
                       }}
-                      className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#007AFF] shadow-xs ring-1 ring-slate-200 hover:bg-sky-50"
+                      className="rounded-full bg-white px-3 py-1 text-xs font-bold text-primary-ink shadow-xs ring-1 ring-slate-200 transition hover:bg-primary-soft active:scale-95"
                     >
                       {selfie ? "Retake" : "Add Selfie"}
                     </button>
@@ -1012,9 +1008,9 @@ export function CheckInModal({
                       setCameraFacing("environment");
                       setCameraOpen(true);
                     }}
-                    className="flex min-h-[124px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center transition hover:border-[#007AFF] hover:bg-sky-50/50 active:scale-95"
+                    className="flex min-h-[124px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center transition hover:border-primary hover:bg-primary-soft active:scale-95"
                   >
-                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#007AFF] text-white shadow-md">
+                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-on-brand shadow-md shadow-primary/30">
                       <Camera className="h-6 w-6" />
                     </span>
                     <span className="text-sm font-bold text-slate-900">
@@ -1026,7 +1022,7 @@ export function CheckInModal({
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={extracting}
-                    className="flex min-h-[124px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center transition hover:border-[#007AFF] hover:bg-sky-50/50 active:scale-95 disabled:opacity-60"
+                    className="flex min-h-[124px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center transition hover:border-primary hover:bg-primary-soft active:scale-95 disabled:opacity-60"
                   >
                     <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-800 text-white shadow-md">
                       {extracting ? (
@@ -1047,7 +1043,7 @@ export function CheckInModal({
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}
                 placeholder="Add a short message (optional)…"
-                className="w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#007AFF] focus:bg-white focus:outline-none"
+                className="w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/15 focus:outline-none"
               />
             </div>
           )}
@@ -1066,13 +1062,19 @@ export function CheckInModal({
                       key={preset.label}
                       type="button"
                       onClick={() => setCaption(preset.text)}
-                      className={`flex min-h-[60px] items-center gap-2.5 rounded-2xl border-2 px-3.5 py-2.5 text-left text-sm font-bold transition-all active:scale-95 ${
+                      className={`flex min-h-[60px] items-center gap-2.5 rounded-2xl border-2 px-3.5 py-2.5 text-left text-sm font-bold transition-[border-color,background-color,color,transform] duration-200 active:scale-95 ${
                         selected
-                          ? "border-[#007AFF] bg-sky-50 text-[#007AFF] shadow-xs"
+                          ? "border-primary bg-primary-soft text-primary-ink shadow-xs"
                           : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
                       }`}
                     >
-                      <span className="text-xl leading-none">{preset.emoji}</span>
+                      <span
+                        className={`text-xl leading-none transition-transform duration-300 ease-[cubic-bezier(0.34,1.36,0.64,1)] ${
+                          selected ? "scale-125" : "scale-100"
+                        }`}
+                      >
+                        {preset.emoji}
+                      </span>
                       <span className="leading-tight">{preset.label}</span>
                     </button>
                   );
@@ -1085,7 +1087,7 @@ export function CheckInModal({
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}
                 placeholder="Or type anything here in Tagalog or English…"
-                className="w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#007AFF] focus:bg-white focus:outline-none"
+                className="w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/15 focus:outline-none"
               />
             </div>
           )}
@@ -1101,10 +1103,10 @@ export function CheckInModal({
                 }}
                 className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs ring-1 ring-slate-200 transition hover:bg-slate-50 active:scale-95"
               >
-                <MapPin className="h-3.5 w-3.5 text-[#007AFF]" />
+                <MapPin className="h-3.5 w-3.5 text-primary-ink" />
                 <span>{currentPlaceLabel}</span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                     showLocationPicker ? "rotate-180" : ""
                   }`}
                 />
@@ -1119,21 +1121,25 @@ export function CheckInModal({
                 className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs ring-1 ring-slate-200 transition hover:bg-slate-50 active:scale-95"
               >
                 {audienceMode === "all" ? (
-                  <Globe2 className="h-3.5 w-3.5 text-emerald-600" />
+                  <Globe2 className="h-3.5 w-3.5 text-secondary-ink" />
                 ) : (
-                  <Lock className="h-3.5 w-3.5 text-[#007AFF]" />
+                  <Lock className="h-3.5 w-3.5 text-primary-ink" />
                 )}
                 <span>{currentAudienceLabel}</span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                     showAudiencePicker ? "rotate-180" : ""
                   }`}
                 />
               </button>
             </div>
 
-            {showLocationPicker && (
-              <div className="animate-fade-up space-y-2 pt-2">
+            <div
+              className={`collapse-grid ${showLocationPicker ? "is-open" : ""}`}
+              inert={!showLocationPicker}
+            >
+              <div>
+              <div className="space-y-2 pt-2">
                 <div className="flex flex-wrap gap-1.5">
                   {savedPlaces.map((p) => {
                     const active = !gpsLocation && selectedPlaceName === p.name;
@@ -1160,7 +1166,7 @@ export function CheckInModal({
                     type="button"
                     onClick={handleUseLiveGps}
                     disabled={gpsLoading}
-                    className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-3.5 py-2 text-xs font-bold text-[#007AFF] transition hover:bg-sky-200/70 disabled:opacity-60"
+                    className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-3.5 py-2 text-xs font-bold text-primary-ink ring-1 ring-primary-line transition hover:bg-primary/25 active:scale-95 disabled:opacity-60"
                   >
                     {gpsLoading ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1171,13 +1177,18 @@ export function CheckInModal({
                   </button>
                 </div>
                 {gpsError && (
-                  <p className="text-xs text-amber-700">{gpsError}</p>
+                  <p className="text-xs text-highlight-ink">{gpsError}</p>
                 )}
               </div>
-            )}
+              </div>
+            </div>
 
-            {showAudiencePicker && (
-              <div className="animate-fade-up flex flex-wrap gap-1.5 pt-2">
+            <div
+              className={`collapse-grid ${showAudiencePicker ? "is-open" : ""}`}
+              inert={!showAudiencePicker}
+            >
+              <div>
+              <div className="flex flex-wrap gap-1.5 pt-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -1186,7 +1197,7 @@ export function CheckInModal({
                   }}
                   className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
                     audienceMode === "all"
-                      ? "bg-[#007AFF] text-white"
+                      ? "bg-primary text-on-brand"
                       : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
                   }`}
                 >
@@ -1209,17 +1220,21 @@ export function CheckInModal({
                     >
                       <Avatar id={id} size={22} />
                       {MEMBERS[id].name}
-                      {picked && <Check className="h-3.5 w-3.5" />}
+                      {picked && <Check className="animate-pop h-3.5 w-3.5" />}
                     </button>
                   );
                 })}
               </div>
-            )}
+              </div>
+            </div>
           </div>
 
           {statusNote && (
-            <div className="flex items-center gap-2 rounded-2xl bg-sky-50 px-3.5 py-2.5 text-xs font-semibold text-sky-900">
-              <Sparkles className="h-4 w-4 shrink-0 text-[#007AFF]" />
+            <div
+              key={statusNote}
+              className="animate-fade-up flex items-center gap-2 rounded-2xl bg-primary-soft px-3.5 py-2.5 text-xs font-semibold text-on-brand ring-1 ring-primary-line"
+            >
+              <Sparkles className="h-4 w-4 shrink-0 animate-pulse text-primary-ink" />
               {statusNote}
             </div>
           )}
@@ -1228,7 +1243,7 @@ export function CheckInModal({
           <button
             type="submit"
             disabled={!canSubmit}
-            className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#007AFF] text-base font-extrabold text-white shadow-lg shadow-[#007AFF]/25 transition-all hover:bg-[#0066d6] active:scale-[0.98] disabled:opacity-50"
+            className="bg-brand-gradient flex h-14 w-full items-center justify-center gap-2 rounded-2xl text-base font-extrabold shadow-lg shadow-primary/35 transition-[transform,box-shadow,opacity,filter] duration-200 hover:brightness-[1.04] hover:shadow-xl active:scale-[0.98] disabled:opacity-45 disabled:shadow-none"
           >
             {submitting ? (
               <>

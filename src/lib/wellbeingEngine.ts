@@ -48,13 +48,13 @@ export const MOOD_META: Record<
 > = {
   content: {
     label: "Doing well",
-    badgeClass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-    ringColor: "#10b981",
+    badgeClass: "bg-secondary/25 text-secondary-ink",
+    ringColor: "#7cf57a",
   },
   neutral: {
     label: "Steady",
-    badgeClass: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-    ringColor: "#007AFF",
+    badgeClass: "bg-primary/20 text-primary-ink",
+    ringColor: "#62bff5",
   },
   lonely: {
     label: "Feeling lonely",

@@ -174,7 +174,7 @@ function RecenterButton({
       title="Center on Cavite & Metro Manila"
       className="pressable flex h-11 w-11 items-center justify-center rounded-[18px] bg-white/95 text-slate-700 shadow-[0_6px_20px_rgba(15,23,42,0.14)] ring-1 ring-black/5 backdrop-blur-md transition-colors duration-150 hover:bg-white"
     >
-      <Compass className="h-5 w-5 text-[#007AFF]" />
+      <Compass className="h-5 w-5 text-primary-ink" />
     </button>
   );
 }
@@ -241,12 +241,13 @@ export function FamilyMapClient({
 
         <MapController state={state} focus={focus} flyTarget={flyTarget} />
 
-        {/* Dashed #007AFF 48-hour chronological trail when a member is focused */}
+        {/* Dashed brand-blue 48-hour chronological trail when a member is focused */}
         {trailPositions.length >= 2 && (
           <Polyline
             positions={trailPositions}
             pathOptions={{
-              color: "#007AFF",
+              color: "#62bff5",
+              className: "andito-trail-line",
               weight: 3.5,
               opacity: 0.9,
               dashArray: "8 8",

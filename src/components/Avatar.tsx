@@ -22,7 +22,7 @@ export function Avatar({
 
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold text-white select-none ${className}`}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold transition-shadow duration-300 text-white select-none ${className}`}
       style={{
         width: size,
         height: size,

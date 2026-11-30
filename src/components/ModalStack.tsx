@@ -42,6 +42,7 @@ import {
   visibleFor,
   when,
 } from "@/lib/wellbeingEngine";
+import { usePresence } from "@/lib/usePresence";
 import { Avatar } from "./Avatar";
 import { ChatModal } from "./ChatModal";
 import { Thumb } from "./Thumb";
@@ -110,7 +111,7 @@ function DetailModal({
                 {poster.name}
               </h2>
               <p className="mt-0.5 flex items-center gap-1 truncate text-[13px] text-slate-500">
-                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#007AFF]" />
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-primary-ink" />
                 <span className="truncate">{checkin.place}</span>
                 <span aria-hidden="true">·</span>
                 <span className="shrink-0">{when(checkin.t)}</span>
@@ -196,10 +197,10 @@ function DetailModal({
         </div>
 
         {/* Unified Summary & Quote Surface */}
-        <div className="rounded-[20px] bg-[#f4f5f7] p-4">
+        <div className="rounded-[20px] bg-canvas p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold tracking-[-0.005em] text-slate-500">
-              <Sparkles className="h-3.5 w-3.5 text-[#007AFF]" />
+              <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
               Summary
             </span>
             <span
@@ -231,7 +232,7 @@ function DetailModal({
           {checkin.transcript && (
             <div className="mt-3 border-t border-slate-200/80 pt-2.5">
               <span className="mb-1 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                <Mic className="h-3 w-3 text-[#007AFF]" />
+                <Mic className="h-3 w-3 text-primary-ink" />
                 Voice note
               </span>
               <p className="text-[14px] leading-[1.42] italic text-slate-700">
@@ -241,7 +242,7 @@ function DetailModal({
           )}
 
           {checkin.careCue && (
-            <div className="mt-3 rounded-xl bg-amber-500/12 px-3 py-2 text-[13px] font-medium text-amber-900">
+            <div className="mt-3 rounded-xl bg-highlight-soft px-3 py-2 text-[13px] font-medium text-highlight-ink ring-1 ring-highlight-line">
               {checkin.careCue}
             </div>
           )}
@@ -298,14 +299,14 @@ function DetailModal({
                     poppedKind === kind ? "animate-pop" : ""
                   } ${
                     mine
-                      ? "bg-[#007AFF] text-white shadow-xs"
-                      : "bg-[#f4f5f7] text-slate-700 hover:bg-slate-200/80"
+                      ? "bg-primary text-on-brand shadow-xs"
+                      : "bg-canvas text-slate-700 hover:bg-slate-200/80"
                   }`}
                 >
                   {kind === "heart" && (
                     <Heart
-                      className={`h-3.5 w-3.5 ${
-                        mine ? "fill-white text-white" : "fill-rose-500 text-rose-500"
+                      className={`h-3.5 w-3.5 fill-rose-500 text-rose-500 transition-transform duration-200 ${
+                        mine ? "scale-110" : ""
                       }`}
                     />
                   )}
@@ -313,7 +314,7 @@ function DetailModal({
                   {matching.length > 0 && (
                     <span
                       className={`text-[12px] font-semibold tabular-nums ${
-                        mine ? "text-white/85" : "text-slate-400"
+                        mine ? "text-on-brand/70" : "text-slate-400"
                       }`}
                     >
                       {matching.length}
@@ -395,7 +396,7 @@ function DayModal({
             key={c.id}
             type="button"
             onClick={() => onOpenDetail(c.id)}
-            className="flex w-full items-start gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-3 text-left transition hover:bg-slate-100"
+            className="pressable flex w-full items-start gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-3 text-left transition-[background-color,transform] duration-150 hover:bg-primary-soft"
           >
             <span className="h-18 w-18 shrink-0 overflow-hidden rounded-xl">
               <Thumb checkin={c} />
@@ -467,28 +468,28 @@ function CallModal({
 
   return (
     <div className="flex w-full max-w-sm flex-col items-center rounded-3xl bg-slate-900 px-6 py-8 text-center text-white shadow-2xl">
-      <p className="text-xs font-semibold tracking-wider text-sky-400 uppercase">
+      <p className="text-xs font-semibold tracking-wider text-primary uppercase">
         {video ? "Family Video Call" : "Family Voice Call"}
       </p>
       <div className="relative mt-5 flex items-center justify-center">
         {!connected && (
           <>
-            <span className="animate-live-pulse pointer-events-none absolute h-24 w-24 rounded-full border-2 border-sky-400/70" />
+            <span className="animate-live-pulse pointer-events-none absolute h-24 w-24 rounded-full border-2 border-primary/70" />
             <span
-              className="animate-live-pulse pointer-events-none absolute h-24 w-24 rounded-full border-2 border-sky-300/50"
+              className="animate-live-pulse pointer-events-none absolute h-24 w-24 rounded-full border-2 border-primary/40"
               style={{ animationDelay: "0.75s" }}
             />
           </>
         )}
-        <Avatar id={memberId} size={88} ringColor={connected ? "#34d399" : "#38bdf8"} />
+        <Avatar id={memberId} size={88} ringColor={connected ? "#7cf57a" : "#62bff5"} />
       </div>
       <h2 className="mt-4 text-xl font-bold">{member.name}</h2>
       <p className="mt-1 text-xs text-slate-400">{member.role}</p>
       <p
         className={`mt-3 rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-300 ${
           connected
-            ? "bg-emerald-500/20 text-emerald-300"
-            : "bg-white/10 text-sky-300"
+            ? "bg-secondary/20 text-secondary"
+            : "bg-white/10 text-primary"
         }`}
       >
         {connected ? `Connected · ${mins}:${secs}` : "Ringing…"}
@@ -556,7 +557,7 @@ function PrivacyModal({
     <div className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
       <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
         <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary/30 text-secondary-ink">
             <ShieldCheck className="h-4 w-4" />
           </span>
           <div>
@@ -578,8 +579,8 @@ function PrivacyModal({
 
       <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs leading-relaxed text-slate-600">
         {/* Live Viewer Audit */}
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
-          <div className="flex items-center gap-2 text-emerald-900">
+        <div className="rounded-2xl border border-secondary-line bg-secondary-soft p-3.5">
+          <div className="flex items-center gap-2 text-secondary-ink">
             <Avatar id={viewer} size={28} />
             <p className="text-xs font-bold">
               What {MEMBERS[viewer].name} can see right now
@@ -609,7 +610,7 @@ function PrivacyModal({
 
         <div className="space-y-3">
           <div className="flex gap-3">
-            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-100 text-[#007AFF]">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary-ink">
               <MapPin className="h-3.5 w-3.5" />
             </span>
             <div>
@@ -642,7 +643,7 @@ function PrivacyModal({
           </div>
 
           <div className="flex gap-3">
-            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-highlight-soft text-highlight-ink">
               <Phone className="h-3.5 w-3.5" />
             </span>
             <div>
@@ -658,7 +659,7 @@ function PrivacyModal({
           </div>
 
           <div className="flex gap-3">
-            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary/30 text-secondary-ink">
               <Check className="h-3.5 w-3.5" />
             </span>
             <div>
@@ -680,7 +681,7 @@ function PrivacyModal({
 }
 
 export function ModalStack({
-  modal,
+  modal: modalProp,
   state,
   mediaMap,
   onClose,
@@ -690,6 +691,8 @@ export function ModalStack({
   onSendMessage,
   onCall,
 }: ModalStackProps) {
+  // Hold the last sheet briefly after close so it can slide away
+  const { item: modal, exiting } = usePresence(modalProp, 200);
   if (!modal) return null;
 
   const checkin =
@@ -710,7 +713,9 @@ export function ModalStack({
 
   return (
     <div
-      className="animate-backdrop-in fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4"
+      className={`animate-backdrop-in fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4 ${
+        exiting ? "is-exiting" : ""
+      }`}
       onClick={onClose}
       role="presentation"
     >

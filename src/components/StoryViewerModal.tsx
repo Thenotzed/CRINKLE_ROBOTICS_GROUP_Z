@@ -194,7 +194,7 @@ export function StoryViewerModal({
                 key={story.id}
                 src={imgUrl}
                 alt={`${poster.name} at ${story.place}`}
-                className="h-full w-full object-cover"
+                className="animate-[fadeOnly_260ms_cubic-bezier(0.23,1,0.32,1)_both] h-full w-full object-cover"
               />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/65 via-transparent to-black/85" />
             </>
@@ -244,7 +244,7 @@ export function StoryViewerModal({
                   : i === index
                     ? isPlayableMedia
                       ? 100
-                      : Math.round(progress * 100)
+                      : progress * 100
                     : 0;
               return (
                 <div
@@ -252,8 +252,8 @@ export function StoryViewerModal({
                   className="h-1 flex-1 overflow-hidden rounded-full bg-white/30"
                 >
                   <div
-                    className="h-full rounded-full bg-white transition-none"
-                    style={{ width: `${fillPct}%` }}
+                    className="h-full w-full origin-left rounded-full bg-white will-change-transform"
+                    style={{ transform: `scaleX(${fillPct / 100})` }}
                   />
                 </div>
               );
@@ -281,7 +281,7 @@ export function StoryViewerModal({
                   </span>
                 </div>
                 <p className="flex items-center gap-1 truncate text-[11px] text-white/80">
-                  <MapPin className="h-3 w-3 shrink-0 text-sky-300" />
+                  <MapPin className="h-3 w-3 shrink-0 text-primary" />
                   <span className="truncate">{story.place}</span>
                 </p>
               </div>
@@ -342,7 +342,10 @@ export function StoryViewerModal({
 
         {/* Bottom Caption + 1-Tap Reactions Bar */}
         <div className="relative z-20 space-y-3 px-4 pb-5">
-          <div className="space-y-1.5 rounded-2xl bg-black/45 p-3.5 backdrop-blur-md ring-1 ring-white/10">
+          <div
+            key={story.id}
+            className="animate-fade-up space-y-1.5 rounded-2xl bg-black/45 p-3.5 backdrop-blur-md ring-1 ring-white/10"
+          >
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white">
                 {moodMeta.label}
@@ -360,7 +363,7 @@ export function StoryViewerModal({
             </p>
 
             {story.careCue && (
-              <p className="rounded-xl bg-amber-400/20 px-2.5 py-1 text-xs font-semibold text-amber-200">
+              <p className="rounded-xl bg-highlight/20 px-2.5 py-1 text-xs font-semibold text-highlight">
                 Care note: {story.careCue}
               </p>
             )}
@@ -381,7 +384,7 @@ export function StoryViewerModal({
                     poppedKind === kind ? "animate-pop" : ""
                   } ${
                     mine
-                      ? "bg-[#007AFF] text-white shadow-md"
+                      ? "bg-primary text-on-brand shadow-md shadow-primary/30"
                       : "bg-white/15 text-white hover:bg-white/25"
                   }`}
                 >
@@ -390,7 +393,7 @@ export function StoryViewerModal({
                       <Heart
                         className={`h-3.5 w-3.5 ${
                           mine
-                            ? "fill-white text-white"
+                            ? "fill-rose-500 text-rose-500"
                             : "fill-rose-400 text-rose-400"
                         }`}
                       />
@@ -398,7 +401,11 @@ export function StoryViewerModal({
                     <span>{label}</span>
                   </span>
                   {matching.length > 0 && (
-                    <span className="text-[10px] font-bold text-white/85">
+                    <span
+                      className={`text-[10px] font-bold ${
+                        mine ? "text-on-brand/70" : "text-white/85"
+                      }`}
+                    >
                       {matching.length}
                     </span>
                   )}

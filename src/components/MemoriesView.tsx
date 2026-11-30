@@ -40,7 +40,7 @@ export function MemoriesView({
     : MEMBER_IDS.filter((id) => daysActive(state, id, viewer, 7) >= 5).length;
 
   return (
-    <div className="animate-fade-up h-full w-full overflow-y-auto bg-[#f4f5f7] px-4 pt-[76px] pb-28">
+    <div className="animate-tab-reveal h-full w-full overflow-y-auto bg-canvas px-4 pt-[76px] pb-28">
       <div className="mb-4">
         <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
           Memories
@@ -80,7 +80,7 @@ export function MemoriesView({
               onClick={() => onSelectWho(id)}
               className={`flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3.5 pl-1.5 text-xs font-semibold transition-all duration-150 active:scale-95 ${
                 selected
-                  ? "bg-[#007AFF] text-white shadow-sm"
+                  ? "bg-primary text-on-brand shadow-sm shadow-primary/30"
                   : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
               }`}
             >
@@ -93,8 +93,8 @@ export function MemoriesView({
 
       {/* Stats + Weekly Streak */}
       <div className="mb-4 grid grid-cols-3 gap-2">
-        <div className="rounded-2xl bg-white p-3 shadow-xs ring-1 ring-slate-200/70">
-          <p className="text-lg font-extrabold text-slate-900">
+        <div className="animate-fade-up stagger-1 rounded-2xl bg-white p-3 shadow-xs ring-1 ring-slate-200/70">
+          <p key={`m-${who ?? "all"}`} className="animate-pop text-lg font-extrabold text-slate-900">
             {who ? `${uniqueDays.size}/${TODAY}` : vis.length}
           </p>
           <p className="text-[11px] text-slate-500">
@@ -102,8 +102,8 @@ export function MemoriesView({
           </p>
         </div>
 
-        <div className="rounded-2xl bg-white p-3 shadow-xs ring-1 ring-slate-200/70">
-          <p className="text-lg font-extrabold text-slate-900">
+        <div className="animate-fade-up stagger-2 rounded-2xl bg-white p-3 shadow-xs ring-1 ring-slate-200/70">
+          <p key={`w-${who ?? "all"}`} className="animate-pop text-lg font-extrabold text-slate-900">
             {who ? `${activeWeekCount}/7` : `${activeWeekCount}/4`}
           </p>
           <p className="text-[11px] text-slate-500">
@@ -111,17 +111,17 @@ export function MemoriesView({
           </p>
         </div>
 
-        <div className="rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 p-3 shadow-xs ring-1 ring-amber-200/70">
-          <p className="flex items-center gap-1 text-lg font-extrabold text-orange-700">
-            <Flame className="h-4 w-4 fill-orange-500 text-orange-600" />
+        <div className="animate-fade-up stagger-3 rounded-2xl bg-gradient-to-br from-highlight-soft to-highlight/60 p-3 shadow-xs ring-1 ring-highlight-line">
+          <p key={`s-${who ?? "all"}`} className="animate-pop flex items-center gap-1 text-lg font-extrabold text-on-brand">
+            <Flame className="h-4 w-4 fill-orange-400 text-orange-500" />
             {streak}d
           </p>
-          <p className="text-[11px] text-orange-800/80">Weekly streak</p>
+          <p className="text-[11px] text-highlight-ink">Weekly streak</p>
         </div>
       </div>
 
       {/* Month Calendar Grid */}
-      <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
+      <div className="animate-fade-up stagger-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900">November 2026</h2>
           <span className="text-[11px] font-medium text-slate-400">
@@ -158,7 +158,7 @@ export function MemoriesView({
                   aria-label={`November ${d}, ${cs.length} check-ins`}
                   className={`group relative aspect-[4/5] w-full overflow-hidden rounded-xl transition-all duration-200 hover:shadow-md active:scale-95 ${
                     d === TODAY
-                      ? "ring-2 ring-[#007AFF] ring-offset-1"
+                      ? "ring-[2.5px] ring-primary ring-offset-1"
                       : "ring-1 ring-slate-200"
                   }`}
                 >

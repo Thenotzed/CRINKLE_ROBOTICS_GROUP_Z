@@ -122,7 +122,7 @@ function HoldSosButton({
       <button
         type="button"
         onClick={onMarkSafe}
-        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-md transition active:scale-[0.98]"
+        className="animate-fade-up flex w-full items-center justify-center gap-2 rounded-2xl bg-secondary px-4 py-3 text-sm font-bold text-on-brand shadow-md shadow-secondary/30 transition hover:bg-secondary-hover active:scale-[0.98]"
       >
         <CheckCircle2 className="h-4 w-4" />
         I&apos;m safe — Clear SOS Alert
@@ -144,8 +144,13 @@ function HoldSosButton({
       }`}
     >
       <div
-        className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-red-600/25 via-red-500/25 to-red-600/35 transition-none"
-        style={{ width: `${Math.round(progress * 100)}%` }}
+        className="pointer-events-none absolute inset-0 origin-left bg-gradient-to-r from-red-600/25 via-red-500/25 to-red-600/35 will-change-transform"
+        style={{
+          transform: `scaleX(${progress})`,
+          transition: holding
+            ? "none"
+            : "transform 260ms cubic-bezier(0.23,1,0.32,1)",
+        }}
       />
       <div className="relative z-10 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
@@ -388,9 +393,9 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
         {/* Drag Handle */}
         <div
           ref={handleRef}
-          className="flex shrink-0 cursor-grab items-center justify-center py-3 active:cursor-grabbing touch-none"
+          className="group flex shrink-0 cursor-grab items-center justify-center py-3 active:cursor-grabbing touch-none"
         >
-          <span className="h-1.5 w-11 rounded-full bg-slate-300" />
+          <span className="h-1.5 w-11 rounded-full bg-slate-300 transition-[width,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:w-14 group-hover:bg-slate-400 group-active:w-14 group-active:bg-primary" />
         </div>
 
         {/* Scrollable Sheet Content */}
@@ -423,7 +428,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                 <button
                   type="button"
                   onClick={onMarkSafe}
-                  className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-emerald-700 shadow transition active:scale-95"
+                  className="shrink-0 rounded-full bg-secondary px-3 py-1.5 text-xs font-bold text-on-brand shadow transition active:scale-95"
                 >
                   I&apos;m safe
                 </button>
@@ -469,8 +474,8 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                         size={54}
                         ringColor={focusedMember.accent}
                       />
-                      <span className="absolute -right-0.5 -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#007AFF] text-white shadow-xs transition-transform group-hover:scale-110">
-                        <Play className="h-2.5 w-2.5 fill-white" />
+                      <span className="absolute -right-0.5 -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-primary text-on-brand shadow-xs transition-transform group-hover:scale-110">
+                        <Play className="h-2.5 w-2.5 fill-on-brand" />
                       </span>
                     </button>
                   ) : (
@@ -508,12 +513,12 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                   <div
                     className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
                       focusedLocalTime.isGoodTimeToCall
-                        ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80"
+                        ? "bg-secondary-soft text-secondary-ink ring-1 ring-secondary-line"
                         : "bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200/80"
                     }`}
                   >
                     {focusedLocalTime.isGoodTimeToCall ? (
-                      <Sun className="h-3.5 w-3.5 text-amber-500" />
+                      <Sun className="h-3.5 w-3.5 text-highlight-ink" />
                     ) : (
                       <Moon className="h-3.5 w-3.5 text-indigo-500" />
                     )}
@@ -531,7 +536,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                   <button
                     type="button"
                     onClick={() => onCall(focus, false)}
-                    className="flex flex-col items-center gap-1 rounded-2xl bg-[#007AFF] py-3 text-xs font-bold text-white shadow-xs transition active:scale-95"
+                    className="flex flex-col items-center gap-1 rounded-2xl bg-primary py-3 text-xs font-bold text-on-brand shadow-xs shadow-primary/30 transition hover:bg-primary-hover active:scale-95"
                   >
                     <Phone className="h-4 w-4" />
                     Call
@@ -541,7 +546,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                     onClick={() => onCall(focus, true)}
                     className="flex flex-col items-center gap-1 rounded-2xl bg-slate-100 py-3 text-xs font-bold text-slate-800 transition hover:bg-slate-200 active:scale-95"
                   >
-                    <Video className="h-4 w-4 text-[#007AFF]" />
+                    <Video className="h-4 w-4 text-primary-ink" />
                     Video
                   </button>
                   <button
@@ -549,24 +554,24 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                     onClick={() => onMessage(focus)}
                     className="flex flex-col items-center gap-1 rounded-2xl bg-slate-100 py-3 text-xs font-bold text-slate-800 transition hover:bg-slate-200 active:scale-95"
                   >
-                    <MessageSquare className="h-4 w-4 text-[#007AFF]" />
+                    <MessageSquare className="h-4 w-4 text-primary-ink" />
                     Message
                   </button>
                 </div>
               )}
 
               {/* AI Day Summary Card */}
-              <div className="rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50/90 to-indigo-50/60 p-3.5">
+              <div className="rounded-2xl border border-primary-line/70 bg-gradient-to-br from-primary-soft via-white to-highlight-soft p-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-sky-900">
-                    <Sparkles className="h-3.5 w-3.5 text-[#007AFF]" />
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-on-brand">
+                    <Sparkles className="h-3.5 w-3.5 text-primary-ink" />
                     AI Day Summary
                   </span>
                   <button
                     type="button"
                     disabled={aiLoading}
                     onClick={() => onSummarizeDay(focus)}
-                    className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] shadow-xs ring-1 ring-sky-200 transition hover:bg-sky-50 disabled:opacity-60"
+                    className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-primary-ink shadow-xs ring-1 ring-primary-line transition hover:bg-primary-soft active:scale-95 disabled:opacity-60"
                   >
                     {aiLoading
                       ? "Summarizing…"
@@ -581,7 +586,10 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                     <div className="animate-shimmer h-3 w-4/5 rounded-full" />
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                  <p
+                    key={focusedDayAi ?? "empty"}
+                    className="animate-fade-up mt-2 text-xs leading-relaxed text-slate-700"
+                  >
                     {focusedDayAi ||
                       `Tap “Summarize” for a warm Gemini overview of ${focusedMember.name}'s last 48 hours based strictly on check-ins shared with you.`}
                   </p>
@@ -614,7 +622,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                         <span
                           className={`relative h-12 w-full overflow-hidden rounded-xl ring-2 transition group-active:scale-95 ${
                             day === TODAY
-                              ? "ring-[#007AFF]"
+                              ? "ring-primary"
                               : "ring-transparent"
                           }`}
                         >
@@ -718,7 +726,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                     const latest = latestCheckIn(state, id, viewer);
                     const hasAlert = alertMemberIds.has(id);
                     const ring = hasAlert
-                      ? "#f59e0b"
+                      ? "#f5d742"
                       : latest
                         ? MOOD_META[latest.mood].ringColor
                         : "#cbd5e1";
@@ -733,7 +741,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                       >
                         <div className="relative">
                           {hasAlert && (
-                            <span className="animate-live-pulse pointer-events-none absolute -inset-1 rounded-full border-2 border-amber-400/80" />
+                            <span className="animate-live-pulse pointer-events-none absolute -inset-1 rounded-full border-2 border-highlight" />
                           )}
                           <div className="transition-transform duration-200 group-hover:scale-105">
                             <Avatar id={id} size={56} ringColor={ring} />
@@ -743,7 +751,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                               You
                             </span>
                           ) : m.abroad ? (
-                            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full border-2 border-white bg-amber-500 px-1.5 py-0.2 text-[9px] font-bold text-white shadow-xs">
+                            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full border-2 border-white bg-highlight px-1.5 py-0.2 text-[9px] font-bold text-on-brand shadow-xs">
                               OFW
                             </span>
                           ) : (
@@ -771,7 +779,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
               {alerts.length > 0 && (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-bold tracking-wide text-amber-800 uppercase">
+                    <h2 className="text-xs font-bold tracking-wide text-highlight-ink uppercase">
                       Wellbeing Check-In Needed ({alerts.length})
                     </h2>
                     <span className="text-[11px] text-slate-400">
@@ -781,7 +789,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                   {alerts.map((alert, idx) => (
                     <div
                       key={alert.id}
-                      className={`animate-fade-up stagger-${Math.min(idx + 1, 8)} rounded-2xl border border-amber-200/90 bg-amber-50/85 p-3.5 shadow-xs transition-shadow duration-200 hover:shadow-md`}
+                      className={`animate-fade-up stagger-${Math.min(idx + 1, 8)} rounded-2xl border border-highlight-line bg-highlight-soft p-3.5 shadow-xs transition-shadow duration-200 hover:shadow-md`}
                     >
                       <div className="flex items-start gap-2.5">
                         <button
@@ -792,25 +800,25 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                           <Avatar
                             id={alert.id}
                             size={42}
-                            ringColor="#f59e0b"
+                            ringColor="#f5d742"
                           />
                         </button>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-sm font-bold text-slate-900">
                               {MEMBERS[alert.id].name}{" "}
-                              <span className="font-semibold text-amber-800">
+                              <span className="font-semibold text-highlight-ink">
                                 {ALERT_TITLE[alert.type]}
                               </span>
                             </p>
-                            <span className="shrink-0 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                            <span className="shrink-0 rounded-full bg-highlight px-2 py-0.5 text-[10px] font-bold text-on-brand">
                               Score {alert.score}
                             </span>
                           </div>
                           <ul className="mt-1.5 space-y-0.5 text-xs text-slate-700">
                             {alert.why.map((reason, rIdx) => (
                               <li key={rIdx} className="flex items-start gap-1.5">
-                                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-highlight-ink/70" />
                                 <span>{reason}</span>
                               </li>
                             ))}
@@ -822,7 +830,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                         <button
                           type="button"
                           onClick={() => onCall(alert.id, false)}
-                          className="flex items-center justify-center gap-1.5 rounded-xl bg-[#007AFF] py-2.5 text-xs font-bold text-white shadow-xs transition active:scale-95"
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-primary py-2.5 text-xs font-bold text-on-brand shadow-xs transition hover:bg-primary-hover active:scale-95"
                         >
                           <Phone className="h-3.5 w-3.5" />
                           Call
@@ -830,9 +838,9 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                         <button
                           type="button"
                           onClick={() => onMessage(alert.id)}
-                          className="flex items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-xs font-bold text-slate-800 ring-1 ring-amber-200 transition hover:bg-amber-100/50 active:scale-95"
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-xs font-bold text-slate-800 ring-1 ring-highlight-line transition hover:bg-highlight-soft active:scale-95"
                         >
-                          <MessageSquare className="h-3.5 w-3.5 text-[#007AFF]" />
+                          <MessageSquare className="h-3.5 w-3.5 text-primary-ink" />
                           Message
                         </button>
                         <button
@@ -864,9 +872,9 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                           0
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-[#007AFF] ring-1 ring-sky-200/80 transition hover:bg-sky-100 active:scale-95"
+                      className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-bold text-on-brand shadow-xs shadow-primary/30 transition hover:bg-primary-hover active:scale-95"
                     >
-                      <Play className="h-2.5 w-2.5 fill-[#007AFF]" />
+                      <Play className="h-2.5 w-2.5 fill-on-brand" />
                       Play Stories
                     </button>
                   )}
@@ -904,7 +912,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                                   {poster.name}
                                 </p>
                                 <p className="flex items-center gap-1 truncate text-[11px] text-slate-500">
-                                  <MapPin className="h-3 w-3 shrink-0 text-[#007AFF]" />
+                                  <MapPin className="h-3 w-3 shrink-0 text-primary-ink" />
                                   <span className="truncate">{story.place}</span>
                                   <span>·</span>
                                   <span className="shrink-0">
@@ -957,7 +965,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                                     </span>
                                   )}
                                   {story.careCue && (
-                                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                    <span className="rounded-full bg-highlight-soft px-2 py-0.5 text-[10px] font-semibold text-highlight-ink ring-1 ring-highlight-line">
                                       {story.careCue}
                                     </span>
                                   )}

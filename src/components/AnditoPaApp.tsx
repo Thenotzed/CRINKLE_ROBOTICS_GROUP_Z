@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Calendar,
   Camera,
@@ -56,6 +56,7 @@ import {
   upsertRemoteDismissal,
   upsertRemoteMessage,
 } from "@/lib/supabaseSync";
+import { usePresence } from "@/lib/usePresence";
 import { Avatar } from "./Avatar";
 import { BottomSheet, type BottomSheetHandle } from "./BottomSheet";
 import { CheckInModal, type PostCheckInPayload } from "./CheckInModal";
@@ -88,6 +89,47 @@ function loadSavedMessages(): ChatMessage[] {
     // ignore storage errors
   }
   return SEED_MESSAGES;
+}
+
+function TabButton({
+  label,
+  active,
+  icon: Icon,
+  onSelect,
+}: {
+  label: string;
+  active: boolean;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onSelect}
+      className={`pressable group relative flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-semibold transition-colors duration-200 ${
+        active ? "text-primary-ink" : "text-slate-400 hover:text-slate-600"
+      }`}
+    >
+      <span className="relative flex h-8 w-14 items-center justify-center">
+        {/* Soft capsule that grows in behind the active icon */}
+        <span
+          aria-hidden="true"
+          className={`absolute inset-0 rounded-full bg-primary/20 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.34,1.36,0.64,1)] ${
+            active ? "scale-100 opacity-100" : "scale-50 opacity-0"
+          }`}
+        />
+        <Icon
+          className={`relative h-5 w-5 transition-transform duration-300 ease-[cubic-bezier(0.34,1.36,0.64,1)] ${
+            active ? "scale-110" : "scale-100"
+          }`}
+          strokeWidth={active ? 2.25 : 1.9}
+        />
+      </span>
+      <span>{label}</span>
+    </button>
+  );
 }
 
 export function AnditoPaApp() {
@@ -627,6 +669,11 @@ export function AnditoPaApp() {
     [state, showBanner]
   );
 
+  const composerSpec = useMemo(
+    () => (composerOpen ? { directedTo: composerDirectedTo } : null),
+    [composerOpen, composerDirectedTo]
+  );
+
   const alertCount = alertsFor(state, state.viewer).length;
   const quickMessageTarget: MemberId =
     focus && focus !== state.viewer
@@ -635,12 +682,19 @@ export function AnditoPaApp() {
   const isTopBarHidden = topBarFaded && !viewerMenuOpen && !settingsMenuOpen;
   const isModalPresented = Boolean(composerOpen || activeModal);
 
+  // Keep overlays mounted briefly after close so they can animate out
+  const settingsMenu = usePresence(settingsMenuOpen, 140);
+  const viewerMenu = usePresence(viewerMenuOpen, 140);
+  const composer = usePresence(composerSpec, 200);
+  const story = usePresence(storyQueue, 200);
+  const shownBanner = usePresence(banner, 300).item;
+
   return (
     <div className="flex min-h-[100dvh] w-full items-center justify-center bg-slate-950 sm:p-4 md:p-6">
       {/* Mobile-First App Shell (Full-bleed on phones, sleek phone frame on desktop) */}
       <div
         ref={shellRef}
-        className="relative flex h-[100dvh] w-full max-w-[440px] flex-col overflow-hidden bg-[#f4f5f7] shadow-2xl sm:h-[min(880px,94dvh)] sm:rounded-[38px] sm:ring-8 sm:ring-slate-900"
+        className="relative flex h-[100dvh] w-full max-w-[440px] flex-col overflow-hidden bg-canvas shadow-2xl sm:h-[min(880px,94dvh)] sm:rounded-[38px] sm:ring-8 sm:ring-slate-900"
       >
         <SplashScreen ready={initialLoaded} />
 
@@ -677,16 +731,21 @@ export function AnditoPaApp() {
             >
               <Settings className="h-[22px] w-[22px]" strokeWidth={1.75} />
               {alertCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-violet-600 px-1 text-[11px] font-bold text-white shadow-sm ring-2 ring-white">
+                <span
+                  key={alertCount}
+                  className="animate-badge absolute -top-1 -right-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-highlight px-1 text-[11px] font-bold text-on-brand shadow-sm ring-2 ring-white"
+                >
                   {alertCount}
                 </span>
               )}
             </button>
 
-            {settingsMenuOpen && (
+            {settingsMenu.item && (
               <div
                 role="menu"
-                className="animate-popover-in absolute top-13 left-0 w-56 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl"
+                className={`animate-popover-in absolute top-13 left-0 w-56 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl ${
+                  settingsMenu.exiting ? "is-exiting" : ""
+                }`}
               >
                 <div className="flex items-center gap-2.5 px-2.5 py-2">
                   <Avatar id={state.viewer} size={28} />
@@ -709,7 +768,7 @@ export function AnditoPaApp() {
                   }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100"
                 >
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                  <ShieldCheck className="h-4 w-4 text-secondary-ink" />
                   <span>Privacy &amp; Visibility</span>
                 </button>
                 <button
@@ -761,11 +820,13 @@ export function AnditoPaApp() {
               />
             </button>
 
-            {viewerMenuOpen && (
+            {viewerMenu.item && (
               <div
                 role="menu"
                 style={{ transformOrigin: "top center" }}
-                className="animate-popover-in absolute top-13 right-0 left-0 mx-auto w-60 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl"
+                className={`animate-popover-in absolute top-13 right-0 left-0 mx-auto w-60 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl ${
+                  viewerMenu.exiting ? "is-exiting" : ""
+                }`}
               >
                 <p className="px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
                   Viewing as
@@ -781,7 +842,7 @@ export function AnditoPaApp() {
                       onClick={() => handleSelectViewer(id)}
                       className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition ${
                         active
-                          ? "bg-sky-50 font-bold text-[#007AFF]"
+                          ? "bg-primary-soft font-bold text-primary-ink"
                           : "font-medium text-slate-700 hover:bg-slate-100"
                       }`}
                     >
@@ -792,7 +853,7 @@ export function AnditoPaApp() {
                           {MEMBERS[id].locationLabel}
                         </p>
                       </div>
-                      {active && <Check className="h-4 w-4 text-[#007AFF]" />}
+                      {active && <Check className="animate-pop h-4 w-4 text-primary-ink" />}
                     </button>
                   );
                 })}
@@ -841,19 +902,27 @@ export function AnditoPaApp() {
               ? "translate-y-0 scale-100 opacity-100"
               : "-translate-y-3 scale-[0.97] opacity-0"
           } ${
-            banner?.tone === "sos"
+            shownBanner?.tone === "sos"
               ? "bg-red-600 text-white"
-              : banner?.tone === "success"
+              : shownBanner?.tone === "success"
                 ? "bg-slate-900/95 text-white"
                 : "bg-white/95 text-slate-800 ring-1 ring-slate-200"
           }`}
         >
-          <Sparkles
-            className={`h-4 w-4 shrink-0 ${
-              banner?.tone === "sos" ? "text-white" : "text-[#007AFF]"
-            }`}
-          />
-          <span className="flex-1">{banner?.text ?? ""}</span>
+          {shownBanner?.tone === "success" ? (
+            <Check
+              key={shownBanner.text}
+              className="animate-pop h-4 w-4 shrink-0 text-secondary"
+              strokeWidth={2.75}
+            />
+          ) : (
+            <Sparkles
+              className={`h-4 w-4 shrink-0 ${
+                shownBanner?.tone === "sos" ? "text-white" : "text-primary-ink"
+              }`}
+            />
+          )}
+          <span className="flex-1">{shownBanner?.text ?? ""}</span>
         </div>
 
         {/* MAIN CONTENT AREA (Touch/drag input fades ONLY the top bar) */}
@@ -960,30 +1029,15 @@ export function AnditoPaApp() {
           aria-label="Primary navigation"
           className="relative z-[650] flex h-[72px] shrink-0 items-center justify-around border-t border-slate-200/80 bg-white/95 px-6 pb-2 backdrop-blur-xl"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "map"}
-            onClick={() => {
+          <TabButton
+            label="Map"
+            active={tab === "map"}
+            icon={MapPin}
+            onSelect={() => {
               setActiveModal(null);
               setTab("map");
             }}
-            className={`pressable group relative flex flex-col items-center gap-1 px-4 py-1 text-[11px] font-semibold transition-colors duration-150 ${
-              tab === "map" ? "text-[#007AFF]" : "text-slate-400 hover:text-slate-600"
-            }`}
-          >
-            <MapPin
-              className={`h-5 w-5 transition-transform duration-180 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-                tab === "map" ? "scale-110" : ""
-              }`}
-            />
-            <span>Map</span>
-            <span
-              className={`h-1 w-1 rounded-full bg-[#007AFF] transition-[transform,opacity] duration-180 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-                tab === "map" ? "scale-100 opacity-100" : "scale-75 opacity-0"
-              }`}
-            />
-          </button>
+          />
 
           {/* Raised Center Check-In Camera Button */}
           <button
@@ -995,54 +1049,39 @@ export function AnditoPaApp() {
             }}
             className="pressable group -mt-7 flex flex-col items-center gap-1"
           >
-            <span className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#007AFF] text-white shadow-xl shadow-[#007AFF]/35 transition-[transform,background-color] duration-160 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[#0066d6]">
-              <Camera className="h-6 w-6" />
+            <span className="bg-brand-gradient animate-cta-glow flex h-14 w-14 items-center justify-center rounded-full border-4 border-white transition-transform duration-200 ease-[cubic-bezier(0.34,1.36,0.64,1)] group-hover:-translate-y-0.5 group-active:scale-90">
+              <Camera className="h-6 w-6" strokeWidth={2.25} />
             </span>
             <span className="text-[11px] font-bold text-slate-800">
               Check in
             </span>
           </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "memories"}
-            onClick={() => {
+          <TabButton
+            label="Memories"
+            active={tab === "memories"}
+            icon={Calendar}
+            onSelect={() => {
               setActiveModal(null);
               setTab("memories");
             }}
-            className={`pressable group relative flex flex-col items-center gap-1 px-4 py-1 text-[11px] font-semibold transition-colors duration-150 ${
-              tab === "memories"
-                ? "text-[#007AFF]"
-                : "text-slate-400 hover:text-slate-600"
-            }`}
-          >
-            <Calendar
-              className={`h-5 w-5 transition-transform duration-180 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-                tab === "memories" ? "scale-110" : ""
-              }`}
-            />
-            <span>Memories</span>
-            <span
-              className={`h-1 w-1 rounded-full bg-[#007AFF] transition-[transform,opacity] duration-180 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-                tab === "memories" ? "scale-100 opacity-100" : "scale-75 opacity-0"
-              }`}
-            />
-          </button>
+          />
         </nav>
         </div>
 
-        {/* CHECK-IN COMPOSER MODAL */}
-        {composerOpen && (
-          <CheckInModal
-            viewer={state.viewer}
-            directedTo={composerDirectedTo}
-            onClose={() => {
-              setComposerOpen(false);
-              setComposerDirectedTo(null);
-            }}
-            onPost={handlePostCheckIn}
-          />
+        {/* CHECK-IN COMPOSER MODAL (stays mounted briefly to animate out) */}
+        {composer.item && (
+          <div className={`contents ${composer.exiting ? "is-exiting" : ""}`}>
+            <CheckInModal
+              viewer={state.viewer}
+              directedTo={composer.item.directedTo}
+              onClose={() => {
+                setComposerOpen(false);
+                setComposerDirectedTo(null);
+              }}
+              onPost={handlePostCheckIn}
+            />
+          </div>
         )}
 
         {/* DETAIL / DAY / CALL / CHAT / PRIVACY MODAL STACK */}
@@ -1063,25 +1102,27 @@ export function AnditoPaApp() {
         />
 
         {/* TAP-THROUGH FULL-SCREEN STORY VIEWER */}
-        {storyQueue && (
-          <StoryViewerModal
-            stories={storyQueue.ids
-              .map((id) => state.checkins.find((c) => c.id === id))
-              .filter((c): c is CheckIn => Boolean(c))}
-            initialIndex={storyQueue.initialIndex}
-            viewer={state.viewer}
-            now={state.now}
-            mediaMap={mediaMap}
-            onClose={() => setStoryQueue(null)}
-            onToggleReaction={handleToggleReaction}
-            onOpenDetail={(checkinId) =>
-              setActiveModal({ type: "detail", checkinId })
-            }
-            onFocusMember={(memberId) => {
-              setTab("map");
-              setFocus(memberId);
-            }}
-          />
+        {story.item && (
+          <div className={`contents ${story.exiting ? "is-exiting" : ""}`}>
+            <StoryViewerModal
+              stories={story.item.ids
+                .map((id) => state.checkins.find((c) => c.id === id))
+                .filter((c): c is CheckIn => Boolean(c))}
+              initialIndex={story.item.initialIndex}
+              viewer={state.viewer}
+              now={state.now}
+              mediaMap={mediaMap}
+              onClose={() => setStoryQueue(null)}
+              onToggleReaction={handleToggleReaction}
+              onOpenDetail={(checkinId) =>
+                setActiveModal({ type: "detail", checkinId })
+              }
+              onFocusMember={(memberId) => {
+                setTab("map");
+                setFocus(memberId);
+              }}
+            />
+          </div>
         )}
       </div>
     </div>

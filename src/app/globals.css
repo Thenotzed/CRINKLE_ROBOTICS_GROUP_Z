@@ -1,11 +1,45 @@
 @import "tailwindcss";
 
+/* =========================================================
+   Andito Pa — Brand palette
+   primary   #62bff5  light blue   (actions, selection, map)
+   secondary #7cf57a  fresh green  (safe / doing well / success)
+   highlight #f5f062  sunny yellow (details, streaks, badges)
+   `-ink` shades are AA-contrast text/icon colors on white.
+   Bright fills always carry `on-brand` (deep navy) text.
+   ========================================================= */
+@theme {
+  --color-primary: #62bff5;
+  --color-primary-hover: #4cb4ef;
+  --color-primary-ink: #0a77b4;
+  --color-primary-soft: #eaf7fe;
+  --color-primary-line: #c4e8fc;
+
+  --color-secondary: #7cf57a;
+  --color-secondary-hover: #66eb64;
+  --color-secondary-ink: #1a7f2a;
+  --color-secondary-soft: #ebfdeb;
+  --color-secondary-line: #bff8bd;
+
+  --color-highlight: #f5f062;
+  --color-highlight-hover: #ede64a;
+  --color-highlight-ink: #6e6000;
+  --color-highlight-soft: #fefcdc;
+  --color-highlight-line: #f8f4a6;
+
+  --color-on-brand: #0b2a3d;
+  --color-canvas: #f3f7fa;
+}
+
 :root {
   --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "SF Pro Text",
     "Segoe UI", Roboto, sans-serif;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --brand-gradient: linear-gradient(135deg, #62bff5 0%, #7cf5c4 62%, #7cf57a 100%);
 }
 
 html,
@@ -16,10 +50,26 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #f4f5f7;
+  background-color: var(--color-canvas);
   color: #0f172a;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: rgba(98, 191, 245, 0.35);
+}
+
+/* Visible, on-brand keyboard focus (never shown for mouse/touch) */
+:focus-visible {
+  outline: 2.5px solid var(--color-primary-ink);
+  outline-offset: 2px;
+}
+
+/* Signature brand fill: blue → green, deep-navy foreground */
+.bg-brand-gradient {
+  background-image: var(--brand-gradient);
+  color: var(--color-on-brand);
 }
 
 /* Tactile pointer-down feedback (Apple Design §1: kill latency) */
@@ -28,6 +78,30 @@ body {
 }
 .pressable:active {
   transform: scale(0.97);
+}
+
+/* Smooth height collapse without measuring (grid 0fr → 1fr) */
+.collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms var(--ease-drawer),
+    opacity 180ms var(--ease-out);
+}
+.collapse-grid.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.collapse-grid > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Sliding selection thumb for segmented controls */
+.segment-thumb {
+  transition: transform 320ms var(--ease-spring);
+  will-change: transform;
 }
 
 /* Receding app stage when a modal/composer sheet is presented (Apple iOS depth) */
@@ -56,7 +130,7 @@ body {
   width: 100%;
   height: 100%;
   font-family: var(--font-sans) !important;
-  background: #e5ecf4;
+  background: #e3eef5;
   z-index: 1;
 }
 
@@ -97,7 +171,18 @@ body {
   }
   .andito-trail-dot:hover {
     transform: translate(-50%, -50%) scale(1.25);
-    box-shadow: 0 4px 12px rgba(0, 122, 255, 0.65);
+    box-shadow: 0 4px 12px rgba(10, 119, 180, 0.55);
+  }
+}
+
+@keyframes pinPopIn {
+  from {
+    transform: scale(0.55) translate3d(0, 10px, 0);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) translate3d(0, 0, 0);
+    opacity: 1;
   }
 }
 
@@ -108,10 +193,26 @@ body {
   border-radius: 9999px;
   padding: 3px;
   background: #ffffff;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.26), 0 0 0 3px var(--ring-color, #007aff);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.26), 0 0 0 3px var(--ring-color, #62bff5);
   display: flex;
   align-items: center;
   justify-content: center;
+  transform-origin: 50% 100%;
+  animation: pinPopIn 340ms var(--ease-spring) both;
+}
+
+.andito-pin-chip {
+  animation: fadeUp 260ms var(--ease-out) 80ms both;
+}
+
+/* Marching dashed 48h trail (shows direction of travel) */
+@keyframes trailMarch {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+.andito-trail-line {
+  animation: trailMarch 1.6s linear infinite;
 }
 
 .andito-pin-ring img {
@@ -130,7 +231,7 @@ body {
   height: 14px;
   border-radius: 9999px;
   border: 2.5px solid #ffffff;
-  background: var(--ring-color, #10b981);
+  background: var(--ring-color, #7cf57a);
 }
 
 .andito-pin-chip {
@@ -148,7 +249,9 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
-  transition: background-color 180ms ease;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
 }
 
 .andito-pin-chip .pin-time {
@@ -157,23 +260,34 @@ body {
 }
 
 .andito-pin.is-focused .andito-pin-chip {
-  background: #007aff;
+  background: #62bff5;
+  color: #0b2a3d;
 }
 
 .andito-pin.is-focused .andito-pin-chip .pin-time {
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(11, 42, 61, 0.7);
 }
 
 /* Trail stop marker */
+@keyframes trailDotIn {
+  from {
+    transform: translate(-50%, -50%) scale(0);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
 .andito-trail-dot {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
   background: #ffffff;
-  border: 3.5px solid #007aff;
-  box-shadow: 0 2px 6px rgba(0, 122, 255, 0.45);
+  border: 3.5px solid #62bff5;
+  box-shadow: 0 2px 6px rgba(10, 119, 180, 0.4);
   transform: translate(-50%, -50%);
   cursor: pointer;
+  animation: trailDotIn 280ms var(--ease-spring) 120ms both;
   transition:
     transform 180ms var(--ease-out),
     box-shadow 180ms var(--ease-out);
@@ -196,7 +310,7 @@ body {
   position: absolute;
   inset: -4px;
   border-radius: 9999px;
-  border: 2.5px solid var(--ring-color, #007aff);
+  border: 2.5px solid var(--ring-color, #62bff5);
   pointer-events: none;
   animation: pinFocusHalo 1.9s var(--ease-out) infinite;
 }
@@ -291,12 +405,42 @@ body {
   transform: scale(1.02);
 }
 
+@keyframes splashMarkIn {
+  from {
+    opacity: 0;
+    transform: scale(0.6) translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes splashRing {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.splash-icon {
+  animation: splashMarkIn 420ms var(--ease-spring) both;
+}
+
+.splash-ring {
+  animation: splashRing 1.6s var(--ease-out) 300ms infinite;
+}
+
 .splash-title {
-  animation: splashTextIn 260ms var(--ease-out) both;
+  animation: splashTextIn 300ms var(--ease-out) 120ms both;
 }
 
 .splash-tagline {
-  animation: splashTextIn 260ms var(--ease-out) 60ms both;
+  animation: splashTextIn 300ms var(--ease-out) 190ms both;
 }
 
 /* =========================================================
@@ -429,12 +573,99 @@ body {
 .animate-shimmer {
   background: linear-gradient(
     90deg,
-    rgba(226, 232, 240, 0.55) 25%,
-    rgba(241, 245, 249, 0.95) 50%,
-    rgba(226, 232, 240, 0.55) 75%
+    rgba(196, 232, 252, 0.6) 25%,
+    rgba(254, 252, 220, 0.95) 50%,
+    rgba(196, 232, 252, 0.6) 75%
   );
   background-size: 200% 100%;
   animation: shimmerSweep 1.4s ease-in-out infinite;
+}
+
+/* ---------- Exit animations (driven by usePresence) ----------
+   Exits are faster than entrances and use an ease-in curve,
+   so dismissals feel decisive while arrivals feel soft. */
+
+@keyframes backdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sheetDown {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 36px, 0) scale(0.98);
+  }
+}
+
+@keyframes popoverOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.96);
+  }
+}
+
+.is-exiting {
+  pointer-events: none !important;
+}
+
+.is-exiting .animate-backdrop-in,
+.animate-backdrop-in.is-exiting {
+  animation: backdropOut 200ms var(--ease-in) both;
+}
+
+.is-exiting .animate-sheet-up,
+.animate-sheet-up.is-exiting {
+  animation: sheetDown 200ms var(--ease-in) both;
+}
+
+.animate-popover-in.is-exiting {
+  animation: popoverOut 140ms var(--ease-in) both;
+}
+
+/* Badge count bump */
+@keyframes badgeBump {
+  0% {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.animate-badge {
+  animation: badgeBump 360ms var(--ease-spring) both;
+}
+
+/* Gentle idle "breathing" on the main check-in CTA */
+@keyframes ctaGlow {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 24px -6px rgba(98, 191, 245, 0.55),
+      0 0 0 0 rgba(124, 245, 122, 0);
+  }
+  50% {
+    box-shadow:
+      0 12px 28px -6px rgba(98, 191, 245, 0.65),
+      0 0 0 7px rgba(124, 245, 122, 0.18);
+  }
+}
+.animate-cta-glow {
+  animation: ctaGlow 3.2s ease-in-out infinite;
 }
 
 .stagger-1 { animation-delay: 30ms; }
@@ -453,21 +684,40 @@ body {
   .animate-fade-up,
   .animate-tab-reveal,
   .animate-pop,
+  .animate-badge,
   .splash-icon,
   .splash-title,
   .splash-tagline,
-  .splash-status {
+  .splash-status,
+  .andito-pin-ring,
+  .andito-pin-chip {
     animation-name: fadeOnly !important;
     animation-duration: 180ms !important;
     animation-delay: 0ms !important;
   }
 
+  .is-exiting .animate-backdrop-in,
+  .is-exiting .animate-sheet-up,
+  .animate-backdrop-in.is-exiting,
+  .animate-sheet-up.is-exiting,
+  .animate-popover-in.is-exiting {
+    animation: backdropOut 160ms linear both !important;
+  }
+
   .animate-live-pulse,
   .animate-shimmer,
+  .animate-cta-glow,
   .splash-ring,
   .andito-sos-pulse,
+  .andito-trail-line,
+  .andito-trail-dot,
   .andito-pin.is-focused .andito-pin-ring::after {
     animation: none !important;
+  }
+
+  .segment-thumb,
+  .collapse-grid {
+    transition-duration: 0ms !important;
   }
 
   .app-stage.is-receded {
