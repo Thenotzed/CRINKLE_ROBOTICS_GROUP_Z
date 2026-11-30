@@ -13,9 +13,10 @@ import {
 } from "lucide-react";
 import {
   ALL,
-  freshState,
+  emptyState,
   MEMBERS,
   MEMBER_IDS,
+  NOW0,
   SAVED_PLACES,
   STORAGE_KEY,
 } from "@/lib/seed";
@@ -36,9 +37,16 @@ import {
 import {
   fetchActiveRemoteSos,
   fetchRemoteCheckIns,
+  fetchRemoteContacts,
+  fetchRemoteDaySummaries,
+  fetchRemoteDismissals,
+  subscribeRemoteChanges,
   syncRemoteSos,
+  updateRemoteContact,
   updateRemoteReactions,
   upsertRemoteCheckIn,
+  upsertRemoteDaySummary,
+  upsertRemoteDismissal,
 } from "@/lib/supabaseSync";
 import { Avatar } from "./Avatar";
 import { BottomSheet, type BottomSheetHandle } from "./BottomSheet";
@@ -47,30 +55,19 @@ import { FamilyMap, type FlyTarget } from "./FamilyMap";
 import { MemoriesView } from "./MemoriesView";
 import { ModalStack, type ModalSpec } from "./ModalStack";
 
-function loadPersistedState(): AppState {
-  if (typeof window === "undefined") return freshState();
+function loadSavedViewer(): MemberId {
+  if (typeof window === "undefined") return "joy";
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as AppState;
-      if (
-        parsed &&
-        Array.isArray(parsed.checkins) &&
-        parsed.viewer &&
-        MEMBERS[parsed.viewer]
-      ) {
-        return parsed;
-      }
-    }
+    const saved = localStorage.getItem(`${STORAGE_KEY}:viewer`) as MemberId | null;
+    if (saved && MEMBERS[saved]) return saved;
   } catch {
     // ignore storage errors
   }
-  return freshState();
+  return "joy";
 }
 
 export function AnditoPaApp() {
-  const [state, setState] = useState<AppState>(() => freshState());
-  const [hydrated, setHydrated] = useState(false);
+  const [state, setState] = useState<AppState>(() => emptyState("joy"));
   const [tab, setTab] = useState<"map" | "memories">("map");
   const [focus, setFocusState] = useState<MemberId | null>(null);
   const [flyTarget, setFlyTarget] = useState<FlyTarget>(null);
@@ -90,55 +87,60 @@ export function AnditoPaApp() {
   } | null>(null);
   const [containerHeight, setContainerHeight] = useState(800);
 
+  const viewerRef = useRef<MemberId>("joy");
   const shellRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<BottomSheetHandle | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const bannerTimerRef = useRef<number>(0);
 
-  // Hydrate persisted state from localStorage and sync with Supabase if tables exist
-  useEffect(() => {
-    let cancelled = false;
-    const id = window.setTimeout(() => {
-      setState(loadPersistedState());
-      setHydrated(true);
-      void (async () => {
-        const [remoteCheckIns, remoteSos] = await Promise.all([
-          fetchRemoteCheckIns(),
-          fetchActiveRemoteSos(),
-        ]);
-        if (cancelled) return;
-        if ((remoteCheckIns && remoteCheckIns.length > 0) || remoteSos) {
-          setState((prev) => {
-            const byId = new Map(prev.checkins.map((c) => [c.id, c]));
-            if (remoteCheckIns) {
-              for (const rc of remoteCheckIns) {
-                byId.set(rc.id, rc);
-              }
-            }
-            return {
-              ...prev,
-              checkins: Array.from(byId.values()),
-              sos: remoteSos ?? prev.sos,
-            };
-          });
-        }
-      })();
-    }, 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(id);
-    };
+  const syncFromSupabase = useCallback(async (viewerOverride?: MemberId) => {
+    const v = viewerOverride ?? viewerRef.current;
+    const [remoteCheckIns, remoteSos, remoteContacts, remoteDismissals, remoteSummaries] =
+      await Promise.all([
+        fetchRemoteCheckIns(),
+        fetchActiveRemoteSos(),
+        fetchRemoteContacts(),
+        fetchRemoteDismissals(),
+        fetchRemoteDaySummaries(),
+      ]);
+
+    setState((prev) => {
+      const checkins = remoteCheckIns ?? prev.checkins;
+      const maxT = checkins.reduce((acc, c) => Math.max(acc, c.t), NOW0);
+      return {
+        viewer: v,
+        now: Math.max(NOW0, maxT),
+        checkins,
+        contact: remoteContacts ?? prev.contact,
+        acted: remoteDismissals ?? prev.acted,
+        dayAI: remoteSummaries ?? prev.dayAI,
+        sos: remoteSos,
+      };
+    });
   }, []);
 
-  // Save state to localStorage on change
+  // Load real data from Supabase on mount and subscribe to Realtime changes
   useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore quota errors
-    }
-  }, [state, hydrated]);
+    const savedViewer = loadSavedViewer();
+    viewerRef.current = savedViewer;
+    const initTimer = window.setTimeout(() => {
+      void syncFromSupabase(savedViewer);
+    }, 0);
+
+    let debounce = 0;
+    const unsubscribe = subscribeRemoteChanges(() => {
+      window.clearTimeout(debounce);
+      debounce = window.setTimeout(() => {
+        void syncFromSupabase();
+      }, 200);
+    });
+
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearTimeout(debounce);
+      unsubscribe();
+    };
+  }, [syncFromSupabase]);
 
   // Measure app shell height for 3-detent bottom sheet
   useEffect(() => {
@@ -195,6 +197,12 @@ export function AnditoPaApp() {
   }, []);
 
   const handleSelectViewer = (viewerId: MemberId) => {
+    viewerRef.current = viewerId;
+    try {
+      localStorage.setItem(`${STORAGE_KEY}:viewer`, viewerId);
+    } catch {
+      // ignore
+    }
     setState((prev) => ({ ...prev, viewer: viewerId }));
     setViewerMenuOpen(false);
     setMemWho(null);
@@ -202,29 +210,40 @@ export function AnditoPaApp() {
     showBanner(`Now viewing as ${MEMBERS[viewerId].name}.`);
   };
 
-  const handleResetDemo = () => {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
-    }
+  const handleResetDemo = async () => {
     setActiveModal(null);
     setComposerOpen(false);
-    setState(freshState());
-    setMemWho(null);
-    setTab("map");
-    setFocus(null);
-    setFlyTarget(null);
-    showBanner("Demo data reset to Pamilya Santos defaults.", "success");
+    showBanner("Resetting Supabase database…");
+    try {
+      const res = await fetch("/api/reset", { method: "POST" });
+      if (!res.ok) throw new Error("Reset failed");
+      viewerRef.current = "joy";
+      try {
+        localStorage.setItem(`${STORAGE_KEY}:viewer`, "joy");
+      } catch {
+        // ignore
+      }
+      setMemWho(null);
+      setTab("map");
+      setFocus(null);
+      setFlyTarget(null);
+      await syncFromSupabase("joy");
+      showBanner("Supabase database reset to Pamilya Santos defaults.", "success");
+    } catch {
+      showBanner("Could not reset Supabase database.");
+    }
   };
 
   const handleReached = useCallback(
     (memberId: MemberId, how: string) => {
+      const v = viewerRef.current;
       setState((prev) => ({
         ...prev,
         contact: { ...prev.contact, [memberId]: 0 },
         acted: { ...prev.acted, [`${prev.viewer}:${memberId}`]: true },
       }));
+      void updateRemoteContact(memberId, 0);
+      void upsertRemoteDismissal(v, memberId);
       showBanner(`${how} ${MEMBERS[memberId].name}. Contact logged.`, "success");
     },
     [showBanner]
@@ -232,10 +251,12 @@ export function AnditoPaApp() {
 
   const handleLater = useCallback(
     (memberId: MemberId) => {
+      const v = viewerRef.current;
       setState((prev) => ({
         ...prev,
         acted: { ...prev.acted, [`${prev.viewer}:${memberId}`]: true },
       }));
+      void upsertRemoteDismissal(v, memberId);
       showBanner(
         `Snoozed alert for ${MEMBERS[memberId].name}. We'll check again later.`
       );
@@ -378,6 +399,10 @@ export function AnditoPaApp() {
         };
 
         void upsertRemoteCheckIn(nextCheckIn);
+        if (payload.to) {
+          void updateRemoteContact(payload.to, 0);
+          void upsertRemoteDismissal(prev.viewer, payload.to);
+        }
 
         return {
           ...prev,
@@ -455,13 +480,15 @@ export function AnditoPaApp() {
         if (res.ok) {
           const data = await res.json();
           if (data?.text) {
+            const v = state.viewer;
             setState((prev) => ({
               ...prev,
               dayAI: {
                 ...prev.dayAI,
-                [`${prev.viewer}:${memberId}`]: data.text,
+                [`${v}:${memberId}`]: data.text,
               },
             }));
+            void upsertRemoteDaySummary(v, memberId, data.text);
             showBanner(`AI Day Summary updated (${data.engine || "Gemini"}).`);
           }
         } else {

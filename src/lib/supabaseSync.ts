@@ -172,3 +172,155 @@ export async function fetchActiveRemoteSos(): Promise<SOS> {
     return null;
   }
 }
+
+export async function fetchRemoteContacts(): Promise<Record<MemberId, number> | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb
+      .from("member_status")
+      .select("id, last_contact_days");
+    if (error || !data) return null;
+    const out: Record<MemberId, number> = {
+      cora: 4,
+      bea: 2,
+      joy: 0,
+      miguel: 1,
+    };
+    for (const row of data) {
+      out[row.id as MemberId] = row.last_contact_days ?? 0;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateRemoteContact(
+  memberId: MemberId,
+  days: number
+): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  try {
+    const { error } = await sb.from("member_status").upsert({
+      id: memberId,
+      last_contact_days: days,
+      updated_at: new Date().toISOString(),
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchRemoteDismissals(): Promise<Record<string, boolean> | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb
+      .from("alert_dismissals")
+      .select("viewer_id, target_member_id");
+    if (error || !data) return null;
+    const out: Record<string, boolean> = {};
+    for (const row of data) {
+      out[`${row.viewer_id}:${row.target_member_id}`] = true;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertRemoteDismissal(
+  viewerId: MemberId,
+  targetMemberId: MemberId
+): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  try {
+    const { error } = await sb.from("alert_dismissals").upsert({
+      viewer_id: viewerId,
+      target_member_id: targetMemberId,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchRemoteDaySummaries(): Promise<Record<string, string> | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb
+      .from("day_summaries")
+      .select("viewer_id, member_id, summary");
+    if (error || !data) return null;
+    const out: Record<string, string> = {};
+    for (const row of data) {
+      out[`${row.viewer_id}:${row.member_id}`] = row.summary;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertRemoteDaySummary(
+  viewerId: MemberId,
+  memberId: MemberId,
+  summary: string
+): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  try {
+    const { error } = await sb.from("day_summaries").upsert({
+      viewer_id: viewerId,
+      member_id: memberId,
+      summary,
+      updated_at: new Date().toISOString(),
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeRemoteChanges(onChange: () => void): () => void {
+  const sb = getSupabaseClient();
+  if (!sb) return () => {};
+
+  const channel = sb
+    .channel("pamilya-santos-sync")
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "checkins" },
+      onChange
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "sos_alerts" },
+      onChange
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "member_status" },
+      onChange
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "alert_dismissals" },
+      onChange
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "day_summaries" },
+      onChange
+    )
+    .subscribe();
+
+  return () => {
+    void sb.removeChannel(channel);
+  };
+}
