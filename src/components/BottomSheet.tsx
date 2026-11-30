@@ -1,6 +1,20 @@
 "use client";
 
-import React, { useEffect, useImperativeHandle, useRef } from "react";
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Lock,
+  MessageSquare,
+  Mic,
+  Phone,
+  ShieldAlert,
+  Sparkles,
+  Video,
+} from "lucide-react";
 import { ALL, dayOf, DOW, MEMBERS, MEMBER_IDS, TODAY } from "@/lib/seed";
 import {
   createSpring,
@@ -10,39 +24,20 @@ import {
   type SpringController,
   type SpringState,
 } from "@/lib/spring";
-import type {
-  AppState,
-  CheckIn,
-  Detent,
-  MemberId,
-  WellbeingAlert,
-} from "@/lib/types";
+import type { AppState, Detent, MemberId } from "@/lib/types";
 import {
   ago,
   ALERT_TITLE,
   alertsFor,
-  dayGist,
+  audLabel,
   DAYN,
   daysActive,
-  dur,
-  KIND_LABEL,
   latestCheckIn,
+  MOOD_META,
   visibleFor,
   when,
-} from "@/lib/wellbeing";
+} from "@/lib/wellbeingEngine";
 import { Avatar } from "./Avatar";
-import {
-  IconCheck,
-  IconChev,
-  IconLock,
-  IconMic,
-  IconMsg,
-  IconPhone,
-  IconSpark,
-  IconVideo,
-  IconWarn,
-  IconX,
-} from "./Icons";
 import { Thumb } from "./Thumb";
 
 export type BottomSheetHandle = {
@@ -55,7 +50,7 @@ type BottomSheetProps = {
   focus: MemberId | null;
   hidden: boolean;
   aiLoading: boolean;
-  getViewportHeight: () => number;
+  containerHeight: number;
   onFocus: (id: MemberId | null) => void;
   onOpenCheckIn: (id: string) => void;
   onOpenDay: (day: number, who: MemberId) => void;
@@ -63,10 +58,109 @@ type BottomSheetProps = {
   onVoiceNote: (id: MemberId) => void;
   onWrite: (id: MemberId) => void;
   onLater: (id: MemberId) => void;
-  onOpenSOS: () => void;
+  onTriggerSOS: () => void;
   onMarkSafe: () => void;
   onSummarizeDay: (id: MemberId) => void;
 };
+
+function HoldSosButton({
+  activeSos,
+  onTrigger,
+  onMarkSafe,
+}: {
+  activeSos: boolean;
+  onTrigger: () => void;
+  onMarkSafe: () => void;
+}) {
+  const [progress, setProgress] = useState(0);
+  const [holding, setHolding] = useState(false);
+  const rafRef = useRef<number>(0);
+  const startRef = useRef<number>(0);
+  const firedRef = useRef<boolean>(false);
+
+  const cancelHold = useCallback(() => {
+    cancelAnimationFrame(rafRef.current);
+    setHolding(false);
+    setProgress(0);
+  }, []);
+
+  const startHold = () => {
+    if (activeSos) return;
+    firedRef.current = false;
+    setHolding(true);
+    startRef.current = performance.now();
+
+    const tick = (now: number) => {
+      const pct = Math.min(1, (now - startRef.current) / 2000);
+      setProgress(pct);
+      if (pct >= 1) {
+        if (!firedRef.current) {
+          firedRef.current = true;
+          setHolding(false);
+          setProgress(0);
+          onTrigger();
+        }
+        return;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+  };
+
+  useEffect(() => {
+    return () => cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  if (activeSos) {
+    return (
+      <button
+        type="button"
+        onClick={onMarkSafe}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-md transition active:scale-[0.98]"
+      >
+        <CheckCircle2 className="h-4 w-4" />
+        I&apos;m safe — Clear SOS Alert
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onPointerDown={startHold}
+      onPointerUp={cancelHold}
+      onPointerLeave={cancelHold}
+      onPointerCancel={cancelHold}
+      className="relative w-full overflow-hidden rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-left transition select-none active:scale-[0.99]"
+    >
+      <div
+        className="pointer-events-none absolute inset-y-0 left-0 bg-red-600/20 transition-none"
+        style={{ width: `${Math.round(progress * 100)}%` }}
+      />
+      <div className="relative z-10 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-600 text-white shadow-sm">
+            <ShieldAlert className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="text-xs font-bold text-red-700">
+              {holding
+                ? `Hold to send SOS (${((1 - progress) * 2).toFixed(1)}s)…`
+                : "Hold 2s for Emergency SOS"}
+            </p>
+            <p className="text-[11px] text-red-600/80">
+              Shares your live GPS with Pamilya Santos only during SOS
+            </p>
+          </div>
+        </div>
+        <span className="rounded-full bg-red-600 px-2.5 py-1 text-[10px] font-extrabold tracking-wide text-white">
+          HOLD
+        </span>
+      </div>
+    </button>
+  );
+}
 
 export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>(
   function BottomSheet(
@@ -75,7 +169,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
       focus,
       hidden,
       aiLoading,
-      getViewportHeight,
+      containerHeight,
       onFocus,
       onOpenCheckIn,
       onOpenDay,
@@ -83,56 +177,66 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
       onVoiceNote,
       onWrite,
       onLater,
-      onOpenSOS,
+      onTriggerSOS,
       onMarkSafe,
       onSummarizeDay,
     },
     ref
   ) {
     const sheetRef = useRef<HTMLElement | null>(null);
-    const flRef = useRef<HTMLDivElement | null>(null);
     const handleRef = useRef<HTMLDivElement | null>(null);
     const bodyRef = useRef<HTMLDivElement | null>(null);
 
-    const shRef = useRef<SpringState<"T">>({ p: { T: 526 }, v: { T: 0 } });
+    const [detent, setDetent] = useState<Detent>("peek");
+    const shRef = useRef<SpringState<"T">>({ p: { T: 500 }, v: { T: 0 } });
     const springRef = useRef<SpringController<"T"> | null>(null);
+    const heightRef = useRef(containerHeight);
 
-    const getDetents = () => {
-      const H = getViewportHeight() || 844;
-      return { full: 62, half: Math.round(H * 0.5), peek: H - 318 };
-    };
+    const getDetents = useCallback(() => {
+      const H = Math.max(540, heightRef.current || 780);
+      return {
+        full: 76,
+        half: Math.round(H * 0.44),
+        peek: Math.round(H - 305),
+      };
+    }, []);
 
-    const applySheet = () => {
-      const sheetEl = sheetRef.current;
-      const flEl = flRef.current;
-      if (!sheetEl || !flEl) return;
-      const H = getViewportHeight() || 844;
+    const applySheet = useCallback(() => {
+      const el = sheetRef.current;
+      if (!el) return;
+      const H = Math.max(540, heightRef.current || 780);
+      const det = getDetents();
       const T = shRef.current.p.T;
-      sheetEl.style.height = `${H - getDetents().full}px`;
-      sheetEl.style.transform = `translateY(${T}px)`;
-      flEl.style.transform = `translateY(${T - 52}px)`;
-      flEl.style.opacity = T < 220 ? "0" : "1";
-      flEl.style.pointerEvents = T < 220 ? "none" : "";
-    };
+      el.style.height = `${H - det.full}px`;
+      el.style.transform = `translateY(${T}px)`;
+    }, [getDetents]);
 
-    const sheetTo = (name: Detent, velocity?: number) => {
-      const d = getDetents();
-      springRef.current?.to(
-        { T: d[name] },
-        {
-          response: 0.38,
-          damping: velocity ? 0.86 : 1,
-          velocity: velocity ? { T: velocity } : null,
-        }
-      );
-    };
-
-    useImperativeHandle(ref, () => ({
-      sheetTo,
-      scrollTop: () => {
-        if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    const sheetTo = useCallback(
+      (name: Detent, velocity?: number) => {
+        setDetent(name);
+        const d = getDetents();
+        springRef.current?.to(
+          { T: d[name] },
+          {
+            response: 0.36,
+            damping: velocity ? 0.88 : 1,
+            velocity: velocity ? { T: velocity } : null,
+          }
+        );
       },
-    }));
+      [getDetents]
+    );
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        sheetTo,
+        scrollTop: () => {
+          if (bodyRef.current) bodyRef.current.scrollTop = 0;
+        },
+      }),
+      [sheetTo]
+    );
 
     useEffect(() => {
       const hd = handleRef.current;
@@ -144,437 +248,540 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
       shRef.current.p.T = getDetents().peek;
       applySheet();
 
-      const onResize = () => applySheet();
-      window.addEventListener("resize", onResize);
-
       let drag: {
         y: number;
-        T: number;
+        T0: number;
         h: Array<[number, number]>;
-        moved: boolean;
         id: number;
+        moved: boolean;
       } | null = null;
 
-      const onPointerDown = (e: PointerEvent) => {
-        if ((e.target as HTMLElement)?.closest("button")) return;
+      const onDown = (e: PointerEvent) => {
         sp.stop();
         drag = {
           y: e.clientY,
-          T: shRef.current.p.T,
+          T0: shRef.current.p.T,
           h: [[e.timeStamp, e.clientY]],
-          moved: false,
           id: e.pointerId,
+          moved: false,
         };
         hd.setPointerCapture(e.pointerId);
       };
 
-      const onPointerMove = (e: PointerEvent) => {
+      const onMove = (e: PointerEvent) => {
         if (!drag || e.pointerId !== drag.id) return;
         const dy = e.clientY - drag.y;
-        if (Math.abs(dy) > 6) drag.moved = true;
+        if (Math.abs(dy) > 4) drag.moved = true;
         const d = getDetents();
-        const H = getViewportHeight() || 844;
-        let T = drag.T + dy;
-        if (T < d.full) T = d.full - rubber(d.full - T, H);
-        if (T > d.peek) T = d.peek + rubber(T - d.peek, H);
+        let T = drag.T0 + dy;
+        if (T < d.full) T = d.full - rubber(d.full - T, 140);
+        if (T > d.peek) T = d.peek + rubber(T - d.peek, 140);
         shRef.current.p.T = T;
+        applySheet();
         drag.h.push([e.timeStamp, e.clientY]);
         if (drag.h.length > 6) drag.h.shift();
-        applySheet();
       };
 
-      const onPointerEnd = () => {
+      const onUp = () => {
         if (!drag) return;
-        const d = getDetents();
+        const moved = drag.moved;
         const v = velo(drag.h);
-        if (!drag.moved) {
-          const cur = (Object.entries(d) as Array<[Detent, number]>).sort(
-            (a, b) =>
-              Math.abs(a[1] - shRef.current.p.T) -
-              Math.abs(b[1] - shRef.current.p.T)
-          )[0][0];
-          sheetTo(cur === "peek" ? "half" : cur === "half" ? "full" : "half");
-        } else {
-          const proj = shRef.current.p.T + project(v);
-          const tgt = (Object.entries(d) as Array<[Detent, number]>).sort(
-            (a, b) => Math.abs(a[1] - proj) - Math.abs(b[1] - proj)
-          )[0][0];
-          sheetTo(tgt, v);
-        }
         drag = null;
+
+        const d = getDetents();
+        if (!moved) {
+          // Tap handle cycles peek -> half -> full -> peek
+          const curT = shRef.current.p.T;
+          const next: Detent =
+            curT > (d.half + d.peek) / 2
+              ? "half"
+              : curT > (d.full + d.half) / 2
+                ? "full"
+                : "peek";
+          sheetTo(next);
+          return;
+        }
+
+        const projected = shRef.current.p.T + project(v);
+        const candidates: Array<[Detent, number]> = [
+          ["full", d.full],
+          ["half", d.half],
+          ["peek", d.peek],
+        ];
+        candidates.sort(
+          (a, b) => Math.abs(a[1] - projected) - Math.abs(b[1] - projected)
+        );
+        sheetTo(candidates[0][0], v);
       };
 
-      hd.addEventListener("pointerdown", onPointerDown);
-      hd.addEventListener("pointermove", onPointerMove);
-      hd.addEventListener("pointerup", onPointerEnd);
-      hd.addEventListener("pointercancel", onPointerEnd);
+      hd.addEventListener("pointerdown", onDown);
+      hd.addEventListener("pointermove", onMove);
+      hd.addEventListener("pointerup", onUp);
+      hd.addEventListener("pointercancel", onUp);
 
       return () => {
         sp.stop();
-        window.removeEventListener("resize", onResize);
-        hd.removeEventListener("pointerdown", onPointerDown);
-        hd.removeEventListener("pointermove", onPointerMove);
-        hd.removeEventListener("pointerup", onPointerEnd);
-        hd.removeEventListener("pointercancel", onPointerEnd);
+        hd.removeEventListener("pointerdown", onDown);
+        hd.removeEventListener("pointermove", onMove);
+        hd.removeEventListener("pointerup", onUp);
+        hd.removeEventListener("pointercancel", onUp);
       };
+    }, [applySheet, getDetents, sheetTo]);
+
+    useEffect(() => {
+      heightRef.current = containerHeight;
+      shRef.current.p.T = getDetents()[detent];
+      applySheet();
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [containerHeight]);
 
-    const v = state.viewer;
-    const alerts = alertsFor(state, v);
+    const viewer = state.viewer;
+    const alerts = alertsFor(state, viewer);
+    const vis = visibleFor(state, viewer);
 
-    const renderAlertCard = (al: WellbeingAlert) => (
-      <div className="alert" key={al.id}>
-        <b>
-          <IconWarn />
-          {MEMBERS[al.id].name} {ALERT_TITLE[al.type]}
-        </b>
-        <p>{al.why.join(" · ")}</p>
-        <div className="btns">
-          <button
-            type="button"
-            className="btn p press"
-            onClick={() => onCall(al.id, false)}
-          >
-            <IconPhone />
-            Call
-          </button>
-          <button
-            type="button"
-            className="btn press"
-            onClick={() => onVoiceNote(al.id)}
-          >
-            <IconMic />
-            Voice note
-          </button>
-          <button
-            type="button"
-            className="btn press"
-            onClick={() => onWrite(al.id)}
-          >
-            <IconMsg />
-            Write
-          </button>
-          <button
-            type="button"
-            className="btn press"
-            onClick={() => onLater(al.id)}
-          >
-            Later
-          </button>
-        </div>
-      </div>
-    );
-
-    const renderCheckInRow = (c: CheckIn, showName: boolean) => {
-      const isPrivate = c.audience !== ALL;
-      return (
-        <button
-          key={c.id}
-          type="button"
-          className="ci press"
-          onClick={() => onOpenCheckIn(c.id)}
-        >
-          <Thumb checkin={c} />
-          <span style={{ flex: 1 }}>
-            <b>
-              {showName ? `${MEMBERS[c.by].name} · ` : ""}
-              {c.place}
-            </b>
-            <small>
-              {KIND_LABEL[c.kind]}
-              {c.dur ? ` ${dur(c.dur)}` : ""} · {when(c.t)}{" "}
-              {isPrivate && <IconLock />}
-            </small>
-            <span className="g">{c.gist}</span>
-          </span>
-        </button>
-      );
-    };
-
-    const focusedCheckins = focus
-      ? visibleFor(state, v).filter((c) => c.by === focus)
+    const focusedMember = focus ? MEMBERS[focus] : null;
+    const focusedCheckIns48h = focus
+      ? vis.filter((c) => c.by === focus && state.now - c.t <= 1440 * 2)
       : [];
-    const focusedLast = focusedCheckins[0];
-    const focusedAlert = focus ? alerts.find((a) => a.id === focus) : undefined;
-    const focusedAI = focus ? state.dayAI[`${v}:${focus}`] : undefined;
-    const recent24h = visibleFor(state, v).filter((c) => state.now - c.t <= 1440);
+    const focusedDayAi = focus ? state.dayAI[`${viewer}:${focus}`] : undefined;
 
     return (
-      <>
-        <div className="fl" ref={flRef} hidden={hidden}>
-          <button
-            type="button"
-            className="fbtn glass press sos"
-            onClick={onOpenSOS}
-          >
-            SOS
-          </button>
+      <section
+        ref={sheetRef}
+        hidden={hidden}
+        aria-label="Family check-ins sheet"
+        className="pointer-events-auto absolute inset-x-0 top-0 z-[500] flex flex-col rounded-t-[28px] border-t border-white/80 bg-white/95 shadow-[0_-10px_36px_rgba(15,23,42,0.16)] backdrop-blur-xl will-change-transform"
+      >
+        {/* Drag Handle + Quick Snap Controls */}
+        <div
+          ref={handleRef}
+          className="flex shrink-0 cursor-grab flex-col items-center pt-2.5 pb-2 active:cursor-grabbing touch-none"
+        >
+          <span className="h-1.5 w-11 rounded-full bg-slate-300" />
+          <div className="mt-2 flex items-center gap-1.5">
+            {(["peek", "half", "full"] as Detent[]).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => sheetTo(d)}
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold capitalize transition ${
+                  detent === d
+                    ? "bg-slate-900 text-white"
+                    : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                }`}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <section
-          className="sheet"
-          ref={sheetRef}
-          aria-label="Circle"
-          hidden={hidden}
+        {/* Scrollable Sheet Content */}
+        <div
+          ref={bodyRef}
+          className="flex-1 space-y-4 overflow-y-auto px-4 pb-28"
         >
-          <div className="handle" ref={handleRef}>
-            <i className="grab" />
-            <div>
-              {focus ? (
-                <div className="who">
-                  <Avatar id={focus} />
+          {/* Active SOS Banner */}
+          {state.sos && (
+            <div className="rounded-2xl border border-red-300 bg-red-600 p-3.5 text-white shadow-lg">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <Avatar id={state.sos.by} size={36} ringColor="#ffffff" />
                   <div>
-                    <h2 className="h2">
-                      {MEMBERS[focus].name}
-                      {focus === v ? " (you)" : ""}
-                    </h2>
-                    <p className="sub">{MEMBERS[focus].role}</p>
-                    <p className="sub">
-                      {focusedLast
-                        ? `Checked in ${ago(focusedLast.t, state.now).toLowerCase()} · ${focusedLast.place}`
-                        : "Nothing shared with you yet"}
+                    <p className="flex items-center gap-1.5 text-xs font-extrabold tracking-wide uppercase">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Active SOS Alert
+                    </p>
+                    <p className="text-sm font-bold">
+                      {MEMBERS[state.sos.by].name} needs help
+                    </p>
+                    <p className="text-[11px] text-red-100">
+                      {state.sos.place}
+                      {state.sos.lat != null && state.sos.lng != null
+                        ? ` · ${state.sos.lat.toFixed(4)}, ${state.sos.lng.toFixed(4)}`
+                        : ""}
                     </p>
                   </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onMarkSafe}
+                  className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-emerald-700 shadow transition active:scale-95"
+                >
+                  I&apos;m safe
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* PERSON VIEW */}
+          {focus && focusedMember ? (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => onFocus(null)}
+                  className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Circle
+                </button>
+                <span className="text-xs font-medium text-slate-500">
+                  {daysActive(state, focus, viewer)}/7 days active this week
+                </span>
+              </div>
+
+              {/* Member Identity & Quick Contact Row */}
+              <div className="flex items-center gap-3">
+                <Avatar
+                  id={focus}
+                  size={54}
+                  ringColor={focusedMember.accent}
+                />
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-lg font-bold text-slate-900">
+                    {focusedMember.name}
+                  </h2>
+                  <p className="text-xs text-slate-500">{focusedMember.role}</p>
+                </div>
+              </div>
+
+              {focus !== viewer && (
+                <div className="grid grid-cols-4 gap-2">
                   <button
                     type="button"
-                    className="close press"
-                    onClick={() => onFocus(null)}
-                    aria-label="Back to circle"
+                    onClick={() => onCall(focus, false)}
+                    className="flex flex-col items-center gap-1 rounded-2xl bg-[#007AFF] py-2.5 text-[11px] font-semibold text-white shadow-xs transition active:scale-95"
                   >
-                    <IconX />
+                    <Phone className="h-4 w-4" />
+                    Call
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCall(focus, true)}
+                    className="flex flex-col items-center gap-1 rounded-2xl bg-slate-100 py-2.5 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-200 active:scale-95"
+                  >
+                    <Video className="h-4 w-4 text-[#007AFF]" />
+                    Video
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onVoiceNote(focus)}
+                    className="flex flex-col items-center gap-1 rounded-2xl bg-slate-100 py-2.5 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-200 active:scale-95"
+                  >
+                    <Mic className="h-4 w-4 text-[#007AFF]" />
+                    Voice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onWrite(focus)}
+                    className="flex flex-col items-center gap-1 rounded-2xl bg-slate-100 py-2.5 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-200 active:scale-95"
+                  >
+                    <MessageSquare className="h-4 w-4 text-[#007AFF]" />
+                    Write
                   </button>
                 </div>
-              ) : (
-                <>
-                  <h2 className="h2">Pamilya Santos</h2>
-                  <p className="sub">Sharing check-ins only · no live location</p>
-                </>
               )}
-            </div>
-          </div>
 
-          <div className="sbody" ref={bodyRef}>
-            {focus ? (
-              <>
-                {focus !== v && (
-                  <div className="acts">
-                    <button
-                      type="button"
-                      className="act press"
-                      onClick={() => onCall(focus, false)}
-                    >
-                      <IconPhone />
-                      call
-                    </button>
-                    <button
-                      type="button"
-                      className="act press"
-                      onClick={() => onCall(focus, true)}
-                    >
-                      <IconVideo />
-                      video
-                    </button>
-                    <button
-                      type="button"
-                      className="act press"
-                      onClick={() => onVoiceNote(focus)}
-                    >
-                      <IconMic />
-                      voice note
-                    </button>
-                    <button
-                      type="button"
-                      className="act press"
-                      onClick={() => onWrite(focus)}
-                    >
-                      <IconMsg />
-                      message
-                    </button>
-                  </div>
-                )}
-
-                {focusedAlert && renderAlertCard(focusedAlert)}
-
-                <div className="sum">
-                  <h4>
-                    <IconSpark />
-                    {focusedAI ? "Today · summarized by AI" : "Today"}
-                  </h4>
-                  <p>{focusedAI || dayGist(state, focus)}</p>
-                  <div className="btns">
-                    <button
-                      type="button"
-                      className="btn press"
-                      disabled={aiLoading}
-                      onClick={() => onSummarizeDay(focus)}
-                    >
-                      <IconSpark />
-                      {aiLoading
-                        ? "Writing…"
-                        : focusedAI
-                          ? "Summarize again"
-                          : "Summarize with AI"}
-                    </button>
-                  </div>
+              {/* AI Day Summary Card */}
+              <div className="rounded-2xl border border-sky-100 bg-gradient-to-br from-sky-50/90 to-indigo-50/60 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-sky-900">
+                    <Sparkles className="h-3.5 w-3.5 text-[#007AFF]" />
+                    AI Day Summary
+                  </span>
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => onSummarizeDay(focus)}
+                    className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#007AFF] shadow-xs ring-1 ring-sky-200 transition hover:bg-sky-50 disabled:opacity-60"
+                  >
+                    {aiLoading
+                      ? "Summarizing…"
+                      : focusedDayAi
+                        ? "Refresh"
+                        : "Summarize"}
+                  </button>
                 </div>
-
-                <p className="sec">
-                  This week · {daysActive(state, focus, v)} of 7 days
+                <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                  {focusedDayAi ||
+                    `Tap “Summarize” for a warm Gemini overview of ${focusedMember.name}'s last 48 hours based strictly on check-ins shared with you.`}
                 </p>
-                <div className="week">
-                  {Array.from({ length: 7 }, (_, i) => TODAY - 6 + i).map(
-                    (d) => {
-                      const c = visibleFor(state, v).find(
-                        (x) => x.by === focus && dayOf(x.t) === d
-                      );
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          className="press"
-                          onClick={() => onOpenDay(d, focus)}
-                        >
-                          {c ? (
-                            <Thumb checkin={c} />
-                          ) : (
-                            <span className="none" />
-                          )}
-                          {DAYN[DOW(d)][0]}
-                        </button>
-                      );
-                    }
-                  )}
-                </div>
+              </div>
 
-                <p className="sec">Check-ins shared with you</p>
-                {focusedCheckins.length ? (
-                  focusedCheckins
-                    .slice(0, 8)
-                    .map((c) => renderCheckInRow(c, false))
-                ) : (
-                  <p className="sub" style={{ padding: "10px 4px" }}>
-                    Nothing shared with you.
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                {state.sos && (
-                  <div className="alert">
-                    {state.sos.by === v ? (
-                      <>
-                        <b>
-                          <IconWarn />
-                          Your SOS is active
-                        </b>
-                        <p>
-                          Sent {ago(state.sos.t, state.now).toLowerCase()} to
-                          your circle with your location at {state.sos.place}.
-                        </p>
-                        <div className="btns">
-                          <button
-                            type="button"
-                            className="btn p press"
-                            onClick={onMarkSafe}
-                          >
-                            <IconCheck />
-                            I&apos;m safe
-                          </button>
-                        </div>
-                      </>
+              {/* 7-Day Check-In Strip */}
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
+                  Last 7 Days
+                </h3>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {Array.from({ length: 7 }, (_, i) => {
+                    const day = TODAY - 6 + i;
+                    const dayCs = vis.filter(
+                      (c) => c.by === focus && dayOf(c.t) === day
+                    );
+                    const primary = dayCs[0];
+                    const dowLetter = DAYN[DOW(day)].slice(0, 1);
+                    return primary ? (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => onOpenDay(day, focus)}
+                        className="group flex flex-col items-center gap-1"
+                      >
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          {dowLetter}
+                        </span>
+                        <span
+                          className={`relative h-12 w-full overflow-hidden rounded-xl ring-2 transition group-active:scale-95 ${
+                            day === TODAY
+                              ? "ring-[#007AFF]"
+                              : "ring-transparent"
+                          }`}
+                        >
+                          <Thumb checkin={primary} />
+                          <span className="absolute right-1 bottom-0.5 text-[10px] font-bold text-white drop-shadow">
+                            {day}
+                          </span>
+                        </span>
+                      </button>
                     ) : (
-                      <>
-                        <b>
-                          <IconWarn />
-                          {MEMBERS[state.sos.by].name} sent an SOS
-                        </b>
-                        <p>
-                          {ago(state.sos.t, state.now)} · near{" "}
-                          {state.sos.place}. Location shared for this alert
-                          only.
-                        </p>
-                        <div className="btns">
-                          <button
-                            type="button"
-                            className="btn p press"
-                            onClick={() => onCall(state.sos!.by, false)}
-                          >
-                            <IconPhone />
-                            Call now
-                          </button>
-                          <button
-                            type="button"
-                            className="btn press"
-                            onClick={() => onFocus(state.sos!.by)}
-                          >
-                            Show on map
-                          </button>
+                      <div
+                        key={day}
+                        className="flex flex-col items-center gap-1"
+                      >
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          {dowLetter}
+                        </span>
+                        <span className="flex h-12 w-full items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-400">
+                          {day}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 48h Trail Check-Ins List */}
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
+                  Last 48 Hours ({focusedCheckIns48h.length})
+                </h3>
+                {focusedCheckIns48h.length === 0 ? (
+                  <p className="rounded-2xl bg-slate-50 p-4 text-center text-xs text-slate-500">
+                    No check-ins shared with you in the last 48 hours.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {focusedCheckIns48h.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => onOpenCheckIn(c.id)}
+                        className="flex w-full items-start gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-2.5 text-left transition hover:bg-slate-100/80 active:scale-[0.99]"
+                      >
+                        <span className="h-16 w-16 shrink-0 overflow-hidden rounded-xl">
+                          <Thumb checkin={c} />
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold text-slate-900">
+                              {c.place}
+                            </span>
+                            <span className="shrink-0 text-[11px] text-slate-500">
+                              {when(c.t)}
+                            </span>
+                          </div>
+                          <p className="line-clamp-2 text-xs leading-snug text-slate-600">
+                            {c.gist}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${MOOD_META[c.mood].badgeClass}`}
+                            >
+                              {MOOD_META[c.mood].label}
+                            </span>
+                            {c.audience !== ALL && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
+                                <Lock className="h-2.5 w-2.5" />
+                                {audLabel(c, viewer)}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </>
-                    )}
+                      </button>
+                    ))}
                   </div>
                 )}
+              </div>
+            </div>
+          ) : (
+            /* CIRCLE VIEW */
+            <div className="space-y-4">
+              {/* Wellbeing Alert Cards */}
+              {alerts.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-bold tracking-wide text-amber-800 uppercase">
+                      Wellbeing Check-In Needed ({alerts.length})
+                    </h2>
+                    <span className="text-[11px] text-slate-400">
+                      Visible to {MEMBERS[viewer].name}
+                    </span>
+                  </div>
+                  {alerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      className="rounded-2xl border border-amber-200/90 bg-amber-50/85 p-3.5 shadow-xs"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => onFocus(alert.id)}
+                          className="shrink-0"
+                        >
+                          <Avatar
+                            id={alert.id}
+                            size={42}
+                            ringColor="#f59e0b"
+                          />
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-bold text-slate-900">
+                              {MEMBERS[alert.id].name}{" "}
+                              <span className="font-semibold text-amber-800">
+                                {ALERT_TITLE[alert.type]}
+                              </span>
+                            </p>
+                            <span className="shrink-0 rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                              Score {alert.score}
+                            </span>
+                          </div>
+                          <ul className="mt-1.5 space-y-0.5 text-xs text-slate-700">
+                            {alert.why.map((reason, idx) => (
+                              <li key={idx} className="flex items-start gap-1.5">
+                                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+                                <span>{reason}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
 
-                {alerts.map(renderAlertCard)}
+                      <div className="mt-3 grid grid-cols-4 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onCall(alert.id, false)}
+                          className="flex items-center justify-center gap-1 rounded-xl bg-[#007AFF] py-2 text-xs font-bold text-white shadow-xs transition active:scale-95"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          Call
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onVoiceNote(alert.id)}
+                          className="flex items-center justify-center gap-1 rounded-xl bg-white py-2 text-xs font-semibold text-slate-800 ring-1 ring-amber-200 transition hover:bg-amber-100/50 active:scale-95"
+                        >
+                          <Mic className="h-3.5 w-3.5 text-[#007AFF]" />
+                          Voice
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onWrite(alert.id)}
+                          className="flex items-center justify-center gap-1 rounded-xl bg-white py-2 text-xs font-semibold text-slate-800 ring-1 ring-amber-200 transition hover:bg-amber-100/50 active:scale-95"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5 text-[#007AFF]" />
+                          Write
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onLater(alert.id)}
+                          className="flex items-center justify-center gap-1 rounded-xl bg-white/70 py-2 text-xs font-semibold text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-100 active:scale-95"
+                        >
+                          <Clock className="h-3.5 w-3.5" />
+                          Later
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-                <div className="group">
+              {/* Family Circle Roster */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
+                    Pamilya Santos
+                  </h2>
+                  <span className="text-[11px] text-slate-400">
+                    Tap a member to see 48h trail
+                  </span>
+                </div>
+
+                <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-100 bg-slate-50/70">
                   {MEMBER_IDS.map((id) => {
-                    const c = latestCheckIn(state, id, v);
-                    const a = alerts.find((x) => x.id === id);
-                    const isSos = Boolean(state.sos && state.sos.by === id);
+                    const m = MEMBERS[id];
+                    const latest = latestCheckIn(state, id, viewer);
+                    const ring = latest
+                      ? MOOD_META[latest.mood].ringColor
+                      : "#94a3b8";
+
                     return (
                       <button
                         key={id}
                         type="button"
-                        className="row press"
                         onClick={() => onFocus(id)}
+                        className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition hover:bg-white active:bg-slate-100"
                       >
-                        <Avatar id={id} />
-                        <span style={{ flex: 1 }}>
-                          <b>
-                            {MEMBERS[id].name}
-                            {id === v && (
-                              <>
-                                {" "}
-                                <span className="sub">(you)</span>
-                              </>
-                            )}
-                          </b>
-                          <small>
-                            {isSos ? (
-                              <span style={{ color: "var(--red)" }}>
-                                SOS active
+                        <Avatar id={id} size={44} ringColor={ring} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-bold text-slate-900">
+                              {m.name}
+                            </span>
+                            {id === viewer && (
+                              <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                You
                               </span>
-                            ) : c ? (
-                              `${c.place} · ${ago(c.t, state.now)}`
-                            ) : (
-                              "Nothing shared with you"
                             )}
-                          </small>
-                        </span>
-                        {a && (
-                          <span className="badge b-red">
-                            {a.type === "lonely"
-                              ? "May be lonely"
-                              : a.type === "stressed"
-                                ? "Stressed"
-                                : "Unwell"}
+                            {m.abroad && (
+                              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                OFW
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-xs text-slate-500">
+                            {latest
+                              ? `${latest.place} · ${ago(latest.t, state.now)}`
+                              : m.role}
+                          </p>
+                        </div>
+                        {latest && (
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${MOOD_META[latest.mood].badgeClass}`}
+                          >
+                            {MOOD_META[latest.mood].label}
                           </span>
                         )}
-                        <IconChev />
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                       </button>
                     );
                   })}
                 </div>
+              </div>
 
-                <p className="sec">Last 24 hours</p>
-                {recent24h.slice(0, 6).map((c) => renderCheckInRow(c, true))}
-              </>
-            )}
-          </div>
-        </section>
-      </>
+              {/* Real 2-Second Hold-to-Send SOS */}
+              <HoldSosButton
+                activeSos={Boolean(state.sos)}
+                onTrigger={onTriggerSOS}
+                onMarkSafe={onMarkSafe}
+              />
+            </div>
+          )}
+        </div>
+      </section>
     );
   }
 );

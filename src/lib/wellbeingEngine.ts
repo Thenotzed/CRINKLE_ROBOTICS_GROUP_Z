@@ -26,19 +26,51 @@ export const KIND_LABEL: Record<CheckInKind, string> = {
   text: "Note",
 };
 
-export const REACTIONS: ReadonlyArray<
-  readonly [ReactionKind, string, boolean?]
-> = [
-  ["heart", "", true],
-  ["miss", "Miss you"],
-  ["ingat", "Ingat!"],
-  ["proud", "Proud"],
+export const REACTIONS: ReadonlyArray<{
+  kind: ReactionKind;
+  label: string;
+}> = [
+  { kind: "heart", label: "Heart" },
+  { kind: "miss", label: "Miss you" },
+  { kind: "ingat", label: "Ingat!" },
+  { kind: "proud", label: "Proud" },
 ];
 
 export const MOOD_WEIGHT: Partial<Record<Mood, number>> = {
   lonely: 2,
   stressed: 2,
   unwell: 2,
+};
+
+export const MOOD_META: Record<
+  Mood,
+  { label: string; badgeClass: string; ringColor: string }
+> = {
+  content: {
+    label: "Doing well",
+    badgeClass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+    ringColor: "#10b981",
+  },
+  neutral: {
+    label: "Steady",
+    badgeClass: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+    ringColor: "#007AFF",
+  },
+  lonely: {
+    label: "Feeling lonely",
+    badgeClass: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+    ringColor: "#f59e0b",
+  },
+  stressed: {
+    label: "Stressed",
+    badgeClass: "bg-orange-500/15 text-orange-800 dark:text-orange-300",
+    ringColor: "#f97316",
+  },
+  unwell: {
+    label: "Unwell",
+    badgeClass: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+    ringColor: "#ef4444",
+  },
 };
 
 export const ALERT_TITLE: Record<"lonely" | "stressed" | "unwell", string> = {
@@ -66,16 +98,12 @@ export function when(t: number): string {
 }
 
 export function ago(t: number, now: number): string {
-  const d = now - t;
-  return d < 1
-    ? "Now"
-    : d < 60
-      ? `${d}m ago`
-      : d < 1440
-        ? `${Math.round(d / 60)}h ago`
-        : dayOf(t) === TODAY - 1
-          ? "Yesterday"
-          : `${Math.round(d / 1440)}d ago`;
+  const d = Math.max(0, now - t);
+  if (d < 1) return "Just now";
+  if (d < 60) return `${Math.round(d)}m ago`;
+  if (d < 1440) return `${Math.round(d / 60)}h ago`;
+  if (dayOf(t) === TODAY - 1) return "Yesterday";
+  return `${Math.round(d / 1440)}d ago`;
 }
 
 export function dur(s?: number): string {
@@ -87,12 +115,26 @@ export function firstName(id: MemberId): string {
   return MEMBERS[id].name.split(" ").pop() || MEMBERS[id].name;
 }
 
-export function safeImg(u?: string | null): u is string {
+export function isRenderableImg(u?: string | null): u is string {
+  if (typeof u !== "string" || !u) return false;
   return (
-    typeof u === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(u)
+    /^data:image\/(jpeg|jpg|png|webp);base64,/.test(u) ||
+    /^https:\/\/images\.(unsplash|pexels)\.com\//.test(u) ||
+    u.startsWith("blob:")
   );
 }
 
+export function getCheckInImage(c: CheckIn): string | null {
+  if (isRenderableImg(c.thumb)) return c.thumb;
+  if (isRenderableImg(c.photoUrl)) return c.photoUrl;
+  return null;
+}
+
+/**
+ * STRICT PER-CHECK-IN AUDIENCE FILTERING.
+ * Every map pin, trail, calendar tile, day summary, and wellbeing alert
+ * MUST derive exclusively from check-ins passing this gate.
+ */
 export function isVisible(c: CheckIn, viewer: MemberId): boolean {
   return (
     c.by === viewer ||
@@ -113,6 +155,22 @@ export function latestCheckIn(
   viewer: MemberId
 ): CheckIn | undefined {
   return visibleFor(state, viewer).find((c) => c.by === memberId);
+}
+
+export function trailCheckIns48h(
+  state: AppState,
+  memberId: MemberId,
+  viewer: MemberId
+): CheckIn[] {
+  return visibleFor(state, viewer)
+    .filter(
+      (c) =>
+        c.by === memberId &&
+        c.lat != null &&
+        c.lng != null &&
+        state.now - c.t <= 1440 * 2
+    )
+    .sort((a, b) => a.t - b.t); // chronological order for Leaflet Polyline
 }
 
 export function audLabel(c: CheckIn, viewer: MemberId): string {
@@ -140,40 +198,75 @@ export function daysActive(
   return set.size;
 }
 
+export function weeklyStreak(
+  state: AppState,
+  viewer: MemberId,
+  who: MemberId | null
+): number {
+  const vis = visibleFor(state, viewer).filter((c) => !who || c.by === who);
+  const days = new Set(vis.map((c) => dayOf(c.t)));
+  let streak = 0;
+  for (let d = TODAY; d >= 1; d--) {
+    if (days.has(d)) streak++;
+    else break;
+  }
+  return streak;
+}
+
+/**
+ * Deterministic Wellbeing Engine:
+ * - +2 for lonely / stressed / unwell mood in the last 24h (visible check-ins only)
+ * - +1 for >= 3 days without family call/contact
+ * - +1 for <= 4 check-in days in the last 7 days (excluding abroad members)
+ * Triggers actionable alert when score >= 2.
+ */
 export function alertsFor(
   state: AppState,
   viewer: MemberId
 ): WellbeingAlert[] {
   const out: WellbeingAlert[] = [];
+
   for (const id of MEMBER_IDS) {
     if (id === viewer || state.acted[`${viewer}:${id}`]) continue;
-    const cs = visibleFor(state, viewer).filter(
+
+    const recentVisible = visibleFor(state, viewer).filter(
       (c) => c.by === id && state.now - c.t <= 1440
     );
+
     let score = 0;
     const why: string[] = [];
     let type: "lonely" | "stressed" | "unwell" = "lonely";
 
-    const bad = cs.find((c) => MOOD_WEIGHT[c.mood]);
-    if (bad && (bad.mood === "lonely" || bad.mood === "stressed" || bad.mood === "unwell")) {
-      score += MOOD_WEIGHT[bad.mood] || 0;
-      type = bad.mood;
-      why.push(`${bad.why} (${when(bad.t).toLowerCase()})`);
+    const flagged = recentVisible.find((c) => MOOD_WEIGHT[c.mood]);
+    if (
+      flagged &&
+      (flagged.mood === "lonely" ||
+        flagged.mood === "stressed" ||
+        flagged.mood === "unwell")
+    ) {
+      score += MOOD_WEIGHT[flagged.mood] || 2;
+      type = flagged.mood;
+      why.push(`${flagged.why} (${when(flagged.t).toLowerCase()})`);
     }
-    if ((state.contact[id] || 0) >= 3) {
+
+    const daysSinceContact = state.contact[id] || 0;
+    if (daysSinceContact >= 3) {
       score += 1;
-      why.push(`no calls from the family in ${state.contact[id]} days`);
+      why.push(`No family call or contact in ${daysSinceContact} days`);
     }
-    const da = daysActive(state, id, viewer);
-    if (id !== "joy" && da <= 4) {
+
+    const activeDays = daysActive(state, id, viewer, 7);
+    if (!MEMBERS[id].abroad && activeDays <= 4) {
       score += 1;
-      why.push(`checked in only ${da} of the last 7 days`);
+      why.push(`Checked in only ${activeDays} of the last 7 days`);
     }
+
     if (score >= 2) {
-      out.push({ id, type, why });
+      out.push({ id, type, score, why });
     }
   }
-  return out;
+
+  return out.sort((a, b) => b.score - a.score);
 }
 
 export function dayGist(state: AppState, memberId: MemberId): string {
@@ -226,6 +319,8 @@ const LEX: Record<"lonely" | "stressed" | "unwell", string[]> = {
     "sipon",
     "masama ang pakiramdam",
     "masama pakiramdam",
+    "fever",
+    "headache",
   ],
 };
 
@@ -238,13 +333,13 @@ export function localMood(text: string): { mood: Mood; why: string } {
         i >= 0 &&
         !/(hindi|di|not|no)\s+$/.test(t.slice(Math.max(0, i - 7), i))
       ) {
-        return { mood: k, why: `Mentioned “${w}”` };
+        return { mood: k, why: `Mentioned “${w}” in check-in` };
       }
     }
   }
   return {
     mood: text.trim() ? "content" : "neutral",
-    why: text.trim() ? "Nothing worrying in the caption" : "No caption",
+    why: text.trim() ? "Warm everyday check-in" : "Quick visual check-in",
   };
 }
 
@@ -269,7 +364,7 @@ export function buildFallbackDaySummary(
       flagged.mood === "lonely"
         ? "They sounded a bit lonely—try giving them a short call or sending a voice note today."
         : flagged.mood === "stressed"
-          ? "They seemed a little stressed lately—a quick encouraging message could really help."
+          ? "They seemed stressed lately—a quick encouraging message could really help."
           : "They mentioned not feeling well—check in with a quick call when you have a moment.";
     return `${memberName} checked in from ${placeText} (${daysCount}/7 days this week). ${nudge}`;
   }

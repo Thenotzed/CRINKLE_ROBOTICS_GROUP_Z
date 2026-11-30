@@ -1,23 +1,29 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { ALL, dayOf, DOW, MEMBERS, MEMBER_IDS, PLACES } from "@/lib/seed";
-import { grabMedia } from "@/lib/media";
+import React, { useEffect, useState } from "react";
 import {
-  createSpring,
-  prefersReducedMotion,
-  rubber,
-  velo,
-  type SpringController,
-  type SpringState,
-} from "@/lib/spring";
+  Check,
+  Eye,
+  Heart,
+  Lock,
+  MapPin,
+  Mic,
+  MicOff,
+  Phone,
+  PhoneOff,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { ALL, dayOf, DOW, MEMBERS } from "@/lib/seed";
 import type {
   AppState,
   CheckIn,
-  CheckInKind,
   LocalMediaEntry,
   MemberId,
-  Mood,
   ReactionKind,
 } from "@/lib/types";
 import {
@@ -26,1184 +32,736 @@ import {
   dur,
   firstName,
   fmt,
+  getCheckInImage,
+  isRenderableImg,
   KIND_LABEL,
-  localMood,
-  MOOD_WEIGHT,
+  MOOD_META,
   REACTIONS,
-  safeImg,
   visibleFor,
   when,
-} from "@/lib/wellbeing";
+} from "@/lib/wellbeingEngine";
 import { Avatar } from "./Avatar";
-import {
-  IconCamera,
-  IconCheck,
-  IconHeart,
-  IconLock,
-  IconMic,
-  IconPhone,
-  IconPlay,
-  IconSpark,
-  IconX,
-} from "./Icons";
 import { Thumb } from "./Thumb";
 
-export type SheetSpecInput =
+export type ModalSpec =
   | { type: "detail"; checkinId: string }
   | { type: "day"; day: number; who: MemberId | null }
   | { type: "call"; memberId: MemberId; video: boolean }
   | { type: "write"; memberId: MemberId }
-  | { type: "privacy" }
-  | { type: "sos" }
-  | { type: "composer"; to: MemberId | null };
-
-export type SheetSpec = SheetSpecInput & { key: string };
-
-export type PostCheckInPayload = {
-  place: string;
-  kind: CheckInKind;
-  dur: number;
-  thumb: string | null;
-  selfie: string | null;
-  audience: "all" | MemberId[];
-  mood: Mood;
-  why: string;
-  gist: string;
-  engine: string;
-  file: File | null;
-  to: MemberId | null;
-};
+  | { type: "privacy" };
 
 type ModalStackProps = {
-  stack: SheetSpec[];
+  modal: ModalSpec | null;
   state: AppState;
   mediaMap: Record<string, LocalMediaEntry>;
-  onPop: () => void;
-  onOpenDetail: (id: string) => void;
+  onClose: () => void;
+  onOpenDetail: (checkinId: string) => void;
   onToggleReaction: (checkinId: string, kind: ReactionKind) => void;
-  onCall: (id: MemberId, video: boolean) => void;
-  onVoiceNote: (id: MemberId) => void;
-  onReached: (id: MemberId, how: string) => void;
-  onTriggerSOS: () => { place: string };
-  onPostCheckIn: (payload: PostCheckInPayload) => void;
+  onReached: (memberId: MemberId, how: string) => void;
 };
 
-function SheetFrame({
-  full,
-  bare,
-  label,
-  isUnder,
-  darkBg,
-  onClose,
-  children,
-}: {
-  full?: boolean;
-  bare?: boolean;
-  label: string;
-  isUnder: boolean;
-  darkBg?: boolean;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const layerRef = useRef<HTMLDivElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const handleRef = useRef<HTMLDivElement | null>(null);
-  const stRef = useRef<SpringState<"y">>({ p: { y: 900 }, v: { y: 0 } });
-  const spRef = useRef<SpringController<"y"> | null>(null);
-  const closingRef = useRef(false);
-
-  const dismiss = (velocity = 0) => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-    const L = layerRef.current;
-    const P = panelRef.current;
-    L?.classList.remove("on");
-    P?.querySelectorAll("video,audio").forEach((m) => {
-      try {
-        (m as HTMLMediaElement).pause();
-      } catch {
-        // ignore
-      }
-    });
-    if (prefersReducedMotion() || !P || !spRef.current) {
-      onClose();
-      return;
-    }
-    const H = P.offsetHeight || 600;
-    spRef.current.to(
-      { y: H + 20 },
-      { response: 0.34, velocity: { y: Math.max(0, velocity) } },
-      onClose
-    );
-  };
-
-  useEffect(() => {
-    const L = layerRef.current;
-    const P = panelRef.current;
-    if (!L || !P) return;
-
-    const sp = createSpring(stRef.current, () => {
-      P.style.transform = `translateY(${stRef.current.p.y}px)`;
-    });
-    spRef.current = sp;
-
-    const H = P.offsetHeight || 600;
-    stRef.current.p.y = H;
-    P.style.transform = `translateY(${H}px)`;
-    requestAnimationFrame(() => L.classList.add("on"));
-    sp.to({ y: 0 }, { response: 0.42 });
-
-    const hd = handleRef.current;
-    let drag: {
-      y: number;
-      y0: number;
-      h: Array<[number, number]>;
-      id: number;
-    } | null = null;
-
-    const onDown = (e: PointerEvent) => {
-      sp.stop();
-      drag = {
-        y: e.clientY,
-        y0: stRef.current.p.y,
-        h: [[e.timeStamp, e.clientY]],
-        id: e.pointerId,
-      };
-      hd?.setPointerCapture(e.pointerId);
-    };
-
-    const onMove = (e: PointerEvent) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const curH = P.offsetHeight || 600;
-      let y = drag.y0 + e.clientY - drag.y;
-      if (y < 0) y = -rubber(-y, curH);
-      stRef.current.p.y = y;
-      P.style.transform = `translateY(${y}px)`;
-      drag.h.push([e.timeStamp, e.clientY]);
-      if (drag.h.length > 6) drag.h.shift();
-    };
-
-    const onUp = () => {
-      if (!drag) return;
-      const curH = P.offsetHeight || 600;
-      const v = velo(drag.h);
-      const dist = stRef.current.p.y;
-      drag = null;
-      if (dist > curH * 0.3 || (v > 0 && v / 1000 > 0.11 && dist > 8)) {
-        dismiss(v);
-      } else {
-        sp.to({ y: 0 }, { response: 0.38, damping: 0.86, velocity: { y: v } });
-      }
-    };
-
-    if (hd) {
-      hd.addEventListener("pointerdown", onDown);
-      hd.addEventListener("pointermove", onMove);
-      hd.addEventListener("pointerup", onUp);
-      hd.addEventListener("pointercancel", onUp);
-    }
-
-    return () => {
-      sp.stop();
-      if (hd) {
-        hd.removeEventListener("pointerdown", onDown);
-        hd.removeEventListener("pointermove", onMove);
-        hd.removeEventListener("pointerup", onUp);
-        hd.removeEventListener("pointercancel", onUp);
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return (
-    <div className="layer" ref={layerRef}>
-      <div className="scrim" onClick={() => dismiss()} />
-      <div
-        className={`panel${full ? " full" : ""}${isUnder ? " under" : ""}`}
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        style={darkBg ? { background: "#111" } : undefined}
-      >
-        {!bare && (
-          <div className="handle" ref={handleRef}>
-            <i className="grab" />
-          </div>
-        )}
-        <div
-          className="pbody"
-          style={bare ? { padding: 0, height: "100%" } : undefined}
-        >
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DetailSheetContent({
+function DetailModal({
   checkin,
   state,
   media,
   onClose,
   onToggleReaction,
-  onCall,
-  onVoiceNote,
 }: {
   checkin: CheckIn;
   state: AppState;
   media?: LocalMediaEntry;
   onClose: () => void;
   onToggleReaction: (checkinId: string, kind: ReactionKind) => void;
-  onCall: (id: MemberId, video: boolean) => void;
-  onVoiceNote: (id: MemberId) => void;
 }) {
-  const [playingFake, setPlayingFake] = useState(false);
-  const progRef = useRef<HTMLElement | null>(null);
-  const v = state.viewer;
-
-  const mine = (checkin.reactions || [])
-    .filter((r) => r.by === v)
-    .map((r) => r.k);
-
-  const playFake = () => {
-    if (playingFake) return;
-    setPlayingFake(true);
-    const ms = Math.min(8000, (checkin.dur || 12) * 250);
-    if (progRef.current && !prefersReducedMotion()) {
-      const anim = progRef.current.animate(
-        [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
-        { duration: ms, easing: "linear", fill: "forwards" }
-      );
-      anim.onfinish = () => setPlayingFake(false);
-    } else {
-      window.setTimeout(() => setPlayingFake(false), 400);
-    }
-  };
+  const viewer = state.viewer;
+  const poster = MEMBERS[checkin.by];
+  const imgUrl = getCheckInImage(checkin);
+  const moodMeta = MOOD_META[checkin.mood];
 
   return (
-    <>
-      <div className="ptitle">
-        <Avatar id={checkin.by} size={40} />
-        <div>
-          <h3>{MEMBERS[checkin.by].name}</h3>
-          <p className="sub">
-            {checkin.place} · {when(checkin.t)}
-          </p>
+    <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">
+        <div className="flex items-center gap-2.5">
+          <Avatar id={checkin.by} size={38} ringColor={moodMeta.ringColor} />
+          <div>
+            <p className="text-sm font-bold text-slate-900">{poster.name}</p>
+            <p className="flex items-center gap-1 text-xs text-slate-500">
+              <MapPin className="h-3 w-3 text-[#007AFF]" />
+              {checkin.place} · {when(checkin.t)}
+            </p>
+          </div>
         </div>
         <button
           type="button"
-          className="close press"
           onClick={onClose}
-          aria-label="Close"
+          aria-label="Close check-in detail"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
         >
-          <IconX />
+          <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="media">
-        {media && media.type.startsWith("video/") ? (
-          <video controls playsInline src={media.url} />
-        ) : media && media.type.startsWith("image/") ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={media.url} alt="" />
-        ) : (
-          <>
-            {safeImg(checkin.thumb) ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={checkin.thumb} alt="" />
-            ) : (
-              <svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice">
-                <use href={`#sc-${checkin.scene || "homenight"}`} />
-              </svg>
-            )}
-            {media && media.type.startsWith("audio/") ? (
-              <audio controls src={media.url} />
-            ) : (
-              (checkin.kind === "video" || checkin.kind === "voice") && (
-                <>
-                  {!playingFake && (
-                    <button
-                      type="button"
-                      className="play"
-                      onClick={playFake}
-                      aria-label="Play"
-                    >
-                      <IconPlay />
-                    </button>
-                  )}
-                  <span className="prog">
-                    <i ref={progRef} />
-                  </span>
-                </>
-              )
-            )}
-          </>
-        )}
-        <span
-          className="inset"
-          style={{ "--g": MEMBERS[checkin.by].g } as React.CSSProperties}
-        >
-          {safeImg(checkin.selfie) ? (
+      <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        {/* Media Preview / Playback */}
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-slate-900">
+          {media && media.type.startsWith("video/") ? (
+            <video
+              src={media.url}
+              controls
+              playsInline
+              className="h-full w-full object-contain"
+            />
+          ) : media && media.type.startsWith("audio/") ? (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-white">
+              <Avatar id={checkin.by} size={64} />
+              <audio src={media.url} controls className="w-full" />
+            </div>
+          ) : imgUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={checkin.selfie} alt="" />
+            <img
+              src={imgUrl}
+              alt={`${poster.name} at ${checkin.place}`}
+              className="h-full w-full object-cover"
+            />
           ) : (
-            MEMBERS[checkin.by].init
-          )}
-        </span>
-      </div>
-
-      <div className="sum">
-        <h4>
-          <IconSpark />
-          Summary{checkin.engine ? ` · ${checkin.engine}` : ""}
-        </h4>
-        <p>{checkin.gist}</p>
-      </div>
-
-      <p className="meta">
-        {KIND_LABEL[checkin.kind]}
-        {checkin.dur ? ` ${dur(checkin.dur)}` : ""} ·{" "}
-        <span
-          className={`badge ${
-            MOOD_WEIGHT[checkin.mood]
-              ? "b-red"
-              : checkin.mood === "content"
-                ? "b-blue"
-                : "b-gray"
-          }`}
-        >
-          {checkin.mood}
-        </span>{" "}
-        ·{" "}
-        {checkin.audience === ALL ? (
-          "Everyone"
-        ) : (
-          <>
-            <IconLock /> {audLabel(checkin, v)}
-          </>
-        )}
-      </p>
-
-      {checkin.by !== v && (
-        <div className="reacts">
-          {REACTIONS.map(([k, label, isHeart]) => (
-            <button
-              key={k}
-              type="button"
-              className="rx press"
-              aria-pressed={mine.includes(k)}
-              onClick={() => onToggleReaction(checkin.id, k)}
+            <div
+              className="flex h-full w-full items-center justify-center text-white"
+              style={{ background: poster.g }}
             >
-              {isHeart ? (
-                <>
-                  <IconHeart />
-                  <span className="sr-only">Heart</span>
-                </>
-              ) : (
-                label
-              )}
-            </button>
-          ))}
-        </div>
-      )}
+              <span className="text-sm font-semibold">{checkin.place}</span>
+            </div>
+          )}
 
-      {checkin.reactions && checkin.reactions.length > 0 && (
-        <div className="rxlist">
-          {checkin.reactions.map((r, idx) => {
-            const meta = REACTIONS.find((x) => x[0] === r.k);
-            return (
-              <span key={`${r.by}-${r.k}-${idx}`}>
-                <Avatar id={r.by} size={22} />
-                {firstName(r.by)} · {meta && meta[1] ? meta[1] : "Heart"}
+          {isRenderableImg(checkin.selfie) && (
+            <div className="absolute top-3 left-3 h-24 w-18 overflow-hidden rounded-2xl border-2 border-white shadow-xl">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={checkin.selfie}
+                alt={`${poster.name} selfie`}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
+
+          <div className="absolute right-2.5 bottom-2.5 flex items-center gap-1.5">
+            <span className="rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
+              {KIND_LABEL[checkin.kind]}
+              {checkin.dur ? ` · ${dur(checkin.dur)}` : ""}
+            </span>
+          </div>
+        </div>
+
+        {/* Metadata Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={`rounded-full px-2.5 py-1 text-xs font-semibold ${moodMeta.badgeClass}`}
+          >
+            {moodMeta.label}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+              checkin.audience === ALL
+                ? "bg-slate-100 text-slate-700"
+                : "bg-violet-100 text-violet-800"
+            }`}
+          >
+            <Lock className="h-3 w-3" />
+            {audLabel(checkin, viewer)}
+          </span>
+          {checkin.lat != null && checkin.lng != null && (
+            <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-sky-700">
+              {checkin.lat.toFixed(4)}, {checkin.lng.toFixed(4)}
+            </span>
+          )}
+        </div>
+
+        {/* AI Summary Card */}
+        <div className="rounded-2xl border border-sky-100 bg-sky-50/70 p-3.5">
+          <div className="mb-1 flex items-center justify-between">
+            <span className="flex items-center gap-1 text-[11px] font-bold text-sky-900 uppercase">
+              <Sparkles className="h-3.5 w-3.5 text-[#007AFF]" />
+              AI Check-In Summary
+            </span>
+            {checkin.engine && (
+              <span className="text-[10px] font-medium text-sky-700/80">
+                {checkin.engine}
               </span>
-            );
-          })}
+            )}
+          </div>
+          <p className="text-sm leading-relaxed text-slate-800">
+            {checkin.gist}
+          </p>
+          {checkin.why && (
+            <p className="mt-1.5 text-xs text-slate-500">
+              Mood cue: <span className="font-medium text-slate-700">{checkin.why}</span>
+            </p>
+          )}
         </div>
-      )}
 
-      {checkin.by !== v && (
-        <div className="btns" style={{ marginTop: 16 }}>
-          <button
-            type="button"
-            className="btn p press"
-            onClick={() => onCall(checkin.by, false)}
-          >
-            <IconPhone />
-            Call {firstName(checkin.by)}
-          </button>
-          <button
-            type="button"
-            className="btn press"
-            onClick={() => onVoiceNote(checkin.by)}
-          >
-            <IconMic />
-            Reply
-          </button>
+        {checkin.caption && (
+          <div className="rounded-2xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+            <span className="font-semibold text-slate-800">Caption: </span>“
+            {checkin.caption}”
+          </div>
+        )}
+
+        {/* Extracted Video Frames Strip (if uploaded video) */}
+        {checkin.frames && checkin.frames.length > 1 && (
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+              Analyzed Video Keyframes
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {checkin.frames.map((frame, i) => (
+                <div
+                  key={i}
+                  className="aspect-video overflow-hidden rounded-xl bg-slate-900"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={frame}
+                    alt={`Keyframe ${i + 1}`}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Working Reactions */}
+        <div className="space-y-2 pt-1">
+          <p className="text-xs font-bold text-slate-500 uppercase">React</p>
+          <div className="grid grid-cols-4 gap-1.5">
+            {REACTIONS.map(({ kind, label }) => {
+              const matching = checkin.reactions.filter((r) => r.k === kind);
+              const mine = matching.some((r) => r.by === viewer);
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => onToggleReaction(checkin.id, kind)}
+                  aria-pressed={mine}
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border py-2.5 text-xs font-semibold transition active:scale-95 ${
+                    mine
+                      ? "border-[#007AFF] bg-[#007AFF] text-white shadow-sm"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <span className="flex items-center gap-1">
+                    {kind === "heart" && (
+                      <Heart
+                        className={`h-3.5 w-3.5 ${mine ? "fill-white" : "fill-rose-500 text-rose-500"}`}
+                      />
+                    )}
+                    <span>{label}</span>
+                  </span>
+                  {matching.length > 0 && (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        mine ? "text-white/90" : "text-slate-400"
+                      }`}
+                    >
+                      {matching.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {checkin.reactions.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {checkin.reactions.map((r, i) => {
+                const label =
+                  REACTIONS.find((x) => x.kind === r.k)?.label || r.k;
+                return (
+                  <span
+                    key={`${r.by}-${r.k}-${i}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-0.5 pr-2 pl-1 text-[11px] font-medium text-slate-700"
+                  >
+                    <Avatar id={r.by} size={16} />
+                    {firstName(r.by)} · {label}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
-
-      {!media && !checkin.thumb && (
-        <p className="note">
-          Sample clip. The summary lets family catch up without watching it all.
-        </p>
-      )}
-    </>
-  );
-}
-
-function CallSheetContent({
-  memberId,
-  video,
-  onEnd,
-}: {
-  memberId: MemberId;
-  video: boolean;
-  onEnd: () => void;
-}) {
-  const [seconds, setSeconds] = useState(0);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const status =
-    seconds === 0
-      ? video
-        ? "FaceTime Video…"
-        : "Calling…"
-      : seconds < 2
-        ? "Ringing…"
-        : dur(seconds - 2);
-
-  return (
-    <div className="callp">
-      <Avatar id={memberId} />
-      <h3>{MEMBERS[memberId].name}</h3>
-      <p>{status}</p>
-      <p style={{ marginTop: 22, fontSize: 13 }}>Simulated call in this MVP</p>
-      <button
-        type="button"
-        className="end press"
-        onClick={onEnd}
-        aria-label="End call"
-      >
-        <IconPhone />
-      </button>
+      </div>
     </div>
   );
 }
 
-function WriteSheetContent({
-  memberId,
+function DayModal({
+  day,
+  who,
+  state,
   onClose,
-  onSend,
+  onOpenDetail,
 }: {
-  memberId: MemberId;
+  day: number;
+  who: MemberId | null;
+  state: AppState;
   onClose: () => void;
-  onSend: () => void;
+  onOpenDetail: (id: string) => void;
 }) {
-  const [text, setText] = useState(
-    "Kumusta ka? Tatawag ako mamayang gabi. Miss ka na namin."
-  );
+  const viewer = state.viewer;
+  const checkins = visibleFor(state, viewer)
+    .filter((c) => dayOf(c.t) === day && (!who || c.by === who))
+    .sort((a, b) => a.t - b.t);
 
   return (
-    <>
-      <div className="ptitle">
-        <h3>Message {firstName(memberId)}</h3>
+    <div className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            {DAYN[DOW(day)]}, November {day}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {who ? MEMBERS[who].name : "Pamilya Santos"} · {checkins.length}{" "}
+            {checkins.length === 1 ? "moment" : "moments"}
+          </p>
+        </div>
         <button
           type="button"
-          className="close press"
           onClick={onClose}
-          aria-label="Close"
+          aria-label="Close day view"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
         >
-          <IconX />
+          <X className="h-4 w-4" />
         </button>
       </div>
-      <label className="field">
-        <span>Message</span>
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          autoFocus
-        />
-      </label>
-      <button
-        type="button"
-        className="cta press"
-        onClick={() => {
-          if (!text.trim()) return;
-          onSend();
-        }}
-      >
-        Send
-      </button>
-      <p className="note">Sending is simulated in this MVP.</p>
-    </>
-  );
-}
 
-function SosSheetContent({
-  viewer,
-  onClose,
-  onTrigger,
-}: {
-  viewer: MemberId;
-  onClose: () => void;
-  onTrigger: () => { place: string };
-}) {
-  const [holding, setHolding] = useState(false);
-  const [sentPlace, setSentPlace] = useState<string | null>(null);
-  const timerRef = useRef<number>(0);
-  const others = MEMBER_IDS.filter((i) => i !== viewer);
-
-  useEffect(() => {
-    return () => window.clearTimeout(timerRef.current);
-  }, []);
-
-  const startHold = () => {
-    setHolding(true);
-    window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => {
-      const res = onTrigger();
-      setSentPlace(res.place);
-      setHolding(false);
-    }, 2000);
-  };
-
-  const stopHold = () => {
-    setHolding(false);
-    window.clearTimeout(timerRef.current);
-  };
-
-  if (sentPlace) {
-    return (
-      <>
-        <div className="ptitle">
-          <h3>SOS sent</h3>
+      <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
+        {checkins.map((c) => (
           <button
+            key={c.id}
             type="button"
-            className="close press"
-            onClick={onClose}
-            aria-label="Close"
+            onClick={() => onOpenDetail(c.id)}
+            className="flex w-full items-start gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-3 text-left transition hover:bg-slate-100"
           >
-            <IconX />
+            <span className="h-18 w-18 shrink-0 overflow-hidden rounded-xl">
+              <Thumb checkin={c} />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900">
+                  {MEMBERS[c.by].name} · {c.place}
+                </span>
+                <span className="text-[11px] text-slate-500">{fmt(c.t)}</span>
+              </div>
+              <p className="line-clamp-2 text-xs text-slate-600">{c.gist}</p>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${MOOD_META[c.mood].badgeClass}`}
+                >
+                  {MOOD_META[c.mood].label}
+                </span>
+                {c.audience !== ALL && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
+                    <Lock className="h-2.5 w-2.5" />
+                    {audLabel(c, viewer)}
+                  </span>
+                )}
+              </div>
+            </div>
           </button>
-        </div>
-        <div className="sosw">
-          <div
-            className="sosb"
-            style={{
-              background: "color-mix(in srgb,var(--red) 16%,var(--card))",
-            }}
-          >
-            <span className="core" />
-            <b>
-              <IconCheck size={54} fill="#fff" />
-            </b>
-          </div>
-        </div>
-        <div className="stack">
-          {others.map((i) => (
-            <Avatar key={i} id={i} />
-          ))}
-        </div>
-        <p className="note">
-          Sent to {others.map((i) => firstName(i)).join(", ")} with your
-          location near {sentPlace}. Simulated in this MVP.
-        </p>
-        <button type="button" className="cta gray press" onClick={onClose}>
-          Done
-        </button>
-      </>
-    );
-  }
-
-  return (
-    <>
-      <div className="ptitle">
-        <h3>SOS</h3>
-        <button
-          type="button"
-          className="close press"
-          onClick={onClose}
-          aria-label="Close"
-        >
-          <IconX />
-        </button>
-      </div>
-      <div className="sosw">
-        <div
-          className={`sosb${holding ? " hold" : ""}`}
-          role="button"
-          tabIndex={0}
-          aria-label="Hold for two seconds to send SOS"
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            startHold();
-          }}
-          onPointerUp={stopHold}
-          onPointerCancel={stopHold}
-          onKeyDown={(e) => {
-            if ((e.key === " " || e.key === "Enter") && !e.repeat) {
-              e.preventDefault();
-              startHold();
-            }
-          }}
-          onKeyUp={(e) => {
-            if (e.key === " " || e.key === "Enter") stopHold();
-          }}
-        >
-          <span className="core">
-            <span className="fill" />
-          </span>
-          <b>
-            Hold to send
-            <small>2 seconds</small>
-          </b>
-        </div>
-      </div>
-      <div className="stack">
-        {others.map((i) => (
-          <Avatar key={i} id={i} />
         ))}
       </div>
-      <p className="note">
-        Your SOS and live location go to {others.length} people in Pamilya
-        Santos, only for this alert.
-      </p>
-    </>
+    </div>
   );
 }
 
-function ComposerSheetContent({
-  state,
-  to,
+function CallModal({
+  memberId,
+  video,
   onClose,
-  onPost,
+  onReached,
 }: {
-  state: AppState;
-  to: MemberId | null;
+  memberId: MemberId;
+  video: boolean;
   onClose: () => void;
-  onPost: (payload: PostCheckInPayload) => void;
+  onReached: (id: MemberId, how: string) => void;
 }) {
-  const v = state.viewer;
-  const places = Object.keys(PLACES[v]);
-  const others = MEMBER_IDS.filter((i) => i !== v);
-
-  const [place, setPlace] = useState(places[0]);
-  const [aud, setAud] = useState<"all" | "some">(to ? "some" : "all");
-  const [pick, setPick] = useState<Set<MemberId>>(new Set(to ? [to] : []));
-  const [caption, setCaption] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [selfie, setSelfie] = useState<string | null>(null);
-  const [err, setErr] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const member = MEMBERS[memberId];
+  const [seconds, setSeconds] = useState(0);
+  const [connected, setConnected] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [speaker, setSpeaker] = useState(true);
 
   useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
+    const connectTimer = window.setTimeout(() => setConnected(true), 1200);
+    return () => window.clearTimeout(connectTimer);
+  }, []);
 
-  const handleMainFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0] || null;
-    setFile(f);
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(f ? URL.createObjectURL(f) : null);
+  useEffect(() => {
+    if (!connected) return;
+    const interval = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(interval);
+  }, [connected]);
+
+  const handleEnd = () => {
+    onReached(memberId, video ? "Video called" : "Called");
+    onClose();
   };
 
-  const handleSelfieFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    const g = await grabMedia(f);
-    if (safeImg(g.thumb)) setSelfie(g.thumb);
-  };
+  const mins = Math.floor(seconds / 60);
+  const secs = String(seconds % 60).padStart(2, "0");
 
-  const togglePick = (id: MemberId) => {
-    setPick((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  return (
+    <div className="flex w-full max-w-sm flex-col items-center rounded-3xl bg-slate-900 px-6 py-8 text-center text-white shadow-2xl">
+      <p className="text-xs font-semibold tracking-wider text-sky-400 uppercase">
+        {video ? "Family Video Call" : "Family Voice Call"}
+      </p>
+      <div className="mt-5">
+        <Avatar id={memberId} size={88} ringColor="#38bdf8" />
+      </div>
+      <h2 className="mt-4 text-xl font-bold">{member.name}</h2>
+      <p className="mt-1 text-xs text-slate-400">{member.role}</p>
+      <p className="mt-3 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+        {connected ? `Connected · ${mins}:${secs}` : "Ringing…"}
+      </p>
 
-  const handleSubmit = async () => {
-    const cap = caption.trim().slice(0, 400);
-    if (aud === "some" && pick.size === 0) {
-      setErr("Choose at least one person, or pick Everyone.");
-      return;
-    }
-    if (!file && !cap) {
-      setErr("Add a clip, a photo or a few words.");
-      return;
-    }
+      <div className="mt-8 flex items-center justify-center gap-5">
+        <button
+          type="button"
+          onClick={() => setMuted((m) => !m)}
+          className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
+            muted ? "bg-white text-slate-900" : "bg-white/15 text-white"
+          }`}
+          aria-label={muted ? "Unmute" : "Mute"}
+        >
+          {muted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+        </button>
 
-    setSubmitting(true);
-    setErr("");
+        <button
+          type="button"
+          onClick={handleEnd}
+          className="flex h-16 w-16 items-center justify-center rounded-full bg-red-600 text-white shadow-lg shadow-red-600/40 transition active:scale-95"
+          aria-label="End call and log contact"
+        >
+          <PhoneOff className="h-6 w-6" />
+        </button>
 
-    const kind: CheckInKind = file
-      ? file.type.startsWith("video/")
-        ? "video"
-        : file.type.startsWith("image/")
-          ? "photo"
-          : file.type.startsWith("audio/")
-            ? "voice"
-            : "text"
-      : "text";
+        <button
+          type="button"
+          onClick={() => setSpeaker((s) => !s)}
+          className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
+            speaker ? "bg-white text-slate-900" : "bg-white/15 text-white"
+          }`}
+          aria-label={speaker ? "Turn off speaker" : "Turn on speaker"}
+        >
+          {speaker ? (
+            <Volume2 className="h-5 w-5" />
+          ) : (
+            <VolumeX className="h-5 w-5" />
+          )}
+        </button>
+      </div>
+      <p className="mt-4 text-[11px] text-slate-400">
+        Ending the call logs your family contact &amp; updates wellbeing alerts.
+      </p>
+    </div>
+  );
+}
 
-    const g = file ? await grabMedia(file) : { frames: [], thumb: null, dur: 0 };
+function WriteModal({
+  memberId,
+  viewer,
+  onClose,
+  onReached,
+}: {
+  memberId: MemberId;
+  viewer: MemberId;
+  onClose: () => void;
+  onReached: (id: MemberId, how: string) => void;
+}) {
+  const member = MEMBERS[memberId];
+  const [text, setText] = useState("");
+  const quickReplies = [
+    `Kumusta ${firstName(memberId)}? Tawag ako mamaya!`,
+    "Kumain ka na ba? Ingat palagi.",
+    "Miss you! Nandito lang kami kung kailangan mo ng kausap.",
+  ];
 
-    let result: { gist: string; mood: Mood; why: string; engine: string } | null =
-      null;
-
-    try {
-      const res = await fetch("/api/summarize", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: MEMBERS[v].name,
-          role: MEMBERS[v].role,
-          place,
-          time: fmt(state.now),
-          cap,
-          kind,
-          frames: g.frames,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.gist && data?.mood) {
-          result = {
-            gist: data.gist,
-            mood: data.mood,
-            why: data.why || "",
-            engine: data.engine || "On-device rules",
-          };
-        }
-      }
-    } catch {
-      // Fallback offline
-    }
-
-    if (!result) {
-      const fb = localMood(cap);
-      result = {
-        gist: `${MEMBERS[v].name} checked in at ${place}${cap ? `: ${cap}` : ""}.`,
-        mood: fb.mood,
-        why: fb.why,
-        engine: "On-device rules",
-      };
-    }
-
-    onPost({
-      place,
-      kind,
-      dur: Math.round(g.dur) || 0,
-      thumb: g.thumb,
-      selfie,
-      audience: aud === "all" ? ALL : [...pick],
-      mood: result.mood,
-      why: result.why,
-      gist: result.gist,
-      engine: result.engine,
-      file,
-      to,
-    });
+  const handleSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    onReached(memberId, "Messaged");
+    onClose();
   };
 
   return (
-    <>
-      <div className="ptitle">
-        <h3>{to ? `Voice note for ${firstName(to)}` : "Check in"}</h3>
+    <div className="w-full max-w-md overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <Avatar id={memberId} size={36} />
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Write to {member.name}
+            </h2>
+            <p className="text-xs text-slate-500">
+              From {MEMBERS[viewer].name}
+            </p>
+          </div>
+        </div>
         <button
           type="button"
-          className="close press"
           onClick={onClose}
-          aria-label="Close"
+          aria-label="Close message composer"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600"
         >
-          <IconX />
+          <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="drop">
-        {file && previewUrl && file.type.startsWith("image/") && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={previewUrl} alt="" />
-        )}
-        {file && previewUrl && file.type.startsWith("video/") && (
-          <video src={previewUrl} muted playsInline autoPlay loop />
-        )}
-        <input
-          type="file"
-          accept={to ? "audio/*,video/*" : "image/*,video/*,audio/*"}
-          aria-label="Add a photo, video or voice note"
-          onChange={handleMainFile}
-        />
-        {(!file || file.type.startsWith("audio/")) && (
-          <span className="cam">
-            {file && file.type.startsWith("audio/") ? (
-              <>
-                <IconMic
-                  size={34}
-                  style={{
-                    fill: "var(--blue)",
-                    display: "block",
-                    margin: "0 auto 8px",
-                  }}
-                />
-                {file.name.slice(0, 40)}
-              </>
-            ) : (
-              <>
-                <IconCamera />
-                {to
-                  ? "Add a voice note or video"
-                  : "Add a photo, video or voice note"}
-                <br />
-                <span className="sub">Optional</span>
-              </>
-            )}
-          </span>
-        )}
-
-        {!to && (
-          <label className={`sf${selfie ? " has" : ""}`}>
-            {selfie && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={selfie} alt="" />
-            )}
-            <input
-              type="file"
-              accept="image/*"
-              aria-label="Add a selfie"
-              onChange={handleSelfieFile}
-            />
-            {!selfie && "Selfie"}
-          </label>
-        )}
-      </div>
-
-      <label className="field">
-        <span>Say something</span>
-        <textarea
-          value={caption}
-          onChange={(e) => setCaption(e.target.value)}
-          placeholder={
-            to ? "Thinking of you." : "Nasa palengke ako, bumili ng gulay."
-          }
-        />
-      </label>
-
-      <div className="field">
-        <span>Where</span>
-        <div className="places">
-          {places.map((p) => (
+      <form onSubmit={handleSend} className="space-y-3.5 p-5">
+        <div className="flex flex-wrap gap-1.5">
+          {quickReplies.map((q) => (
             <button
-              key={p}
+              key={q}
               type="button"
-              className="press"
-              aria-pressed={p === place}
-              onClick={() => setPlace(p)}
+              onClick={() => setText(q)}
+              className="rounded-full bg-slate-100 px-3 py-1.5 text-left text-xs font-medium text-slate-700 transition hover:bg-sky-50 hover:text-[#007AFF]"
             >
-              {p}
+              {q}
             </button>
           ))}
         </div>
-      </div>
 
-      <div className="field">
-        <span>Who can see this</span>
-        <div className={`seg${aud === "some" ? " r" : ""}`}>
-          <i className="thumbk" />
-          <button type="button" onClick={() => setAud("all")}>
-            Everyone
-          </button>
-          <button type="button" onClick={() => setAud("some")}>
-            Choose
-          </button>
-        </div>
-        {aud === "some" && (
-          <div className="pick">
-            {others.map((i) => (
-              <button
-                key={i}
-                type="button"
-                className="press"
-                aria-pressed={pick.has(i)}
-                onClick={() => togglePick(i)}
-              >
-                <Avatar id={i} size={48} />
-                {firstName(i)}
-              </button>
-            ))}
+        <textarea
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={`Write a warm note to ${member.name}…`}
+          className="w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-sm text-slate-900 focus:border-[#007AFF] focus:bg-white focus:outline-none"
+        />
+
+        <button
+          type="submit"
+          disabled={!text.trim()}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#007AFF] py-3 text-sm font-bold text-white shadow-md transition active:scale-[0.98] disabled:opacity-50"
+        >
+          <Send className="h-4 w-4" />
+          Send Note &amp; Log Check-In
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function PrivacyModal({
+  state,
+  onClose,
+}: {
+  state: AppState;
+  onClose: () => void;
+}) {
+  const viewer = state.viewer;
+  const visible = visibleFor(state, viewer);
+  const totalCheckins = state.checkins.length;
+  const hiddenCount = totalCheckins - visible.length;
+  const privateToMe = visible.filter(
+    (c) => c.audience !== ALL && c.by !== viewer
+  );
+
+  return (
+    <div className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <div className="flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+            <ShieldCheck className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Privacy &amp; Data Visibility
+            </h2>
+            <p className="text-xs text-slate-500">Moments, not tracking</p>
           </div>
-        )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close privacy screen"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
 
-      <p className="err">{err}</p>
-      <button
-        type="button"
-        className="cta press"
-        disabled={submitting}
-        onClick={handleSubmit}
-      >
-        {submitting ? "Writing summary…" : to ? "Send" : "Share check-in"}
-      </button>
-      <p className="note">Location is attached to this check-in only.</p>
-    </>
+      <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs leading-relaxed text-slate-600">
+        {/* Live Viewer Audit */}
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+          <div className="flex items-center gap-2 text-emerald-900">
+            <Avatar id={viewer} size={28} />
+            <p className="text-xs font-bold">
+              What {MEMBERS[viewer].name} can see right now
+            </p>
+          </div>
+          <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-white p-2 shadow-2xs">
+              <p className="text-base font-extrabold text-slate-900">
+                {visible.length}
+              </p>
+              <p className="text-[10px] text-slate-500">Visible moments</p>
+            </div>
+            <div className="rounded-xl bg-white p-2 shadow-2xs">
+              <p className="text-base font-extrabold text-violet-700">
+                {privateToMe.length}
+              </p>
+              <p className="text-[10px] text-slate-500">Shared privately</p>
+            </div>
+            <div className="rounded-xl bg-white p-2 shadow-2xs">
+              <p className="text-base font-extrabold text-slate-500">
+                {hiddenCount}
+              </p>
+              <p className="text-[10px] text-slate-500">Hidden from you</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex gap-3">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-100 text-[#007AFF]">
+              <MapPin className="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h3 className="font-bold text-slate-900">
+                Zero background GPS tracking
+              </h3>
+              <p>
+                Andito Pa never polls your location in the background. A pin
+                only appears on the map when you deliberately post a check-in or
+                hold Emergency SOS for 2 seconds.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex gap-3">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700">
+              <Eye className="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h3 className="font-bold text-slate-900">
+                Strict per-check-in audience enforcement
+              </h3>
+              <p>
+                Every map pin, 48-hour trail, Memories calendar tile, AI day
+                summary, and wellbeing score is computed strictly from check-ins
+                shared with you. For example, Bea&apos;s late-night dorm check-in
+                shared only with Tita Joy never leaks to Lola Cora or Miguel.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex gap-3">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+              <Phone className="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h3 className="font-bold text-slate-900">
+                Wellbeing nudges, not surveillance
+              </h3>
+              <p>
+                Alerts trigger when visible signals add up (mood cue +2, 3+ days
+                without family contact +1, or 4 or fewer active check-in days in
+                the last week +1, excluding OFW/abroad members).
+              </p>
+            </div>
+          </div>
+
+          <div className="flex gap-3">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+              <Check className="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h3 className="font-bold text-slate-900">
+                Local-first media &amp; SOS control
+              </h3>
+              <p>
+                Uploaded video files stay inside your browser; only 3 compressed
+                JPEG keyframes (15%, 50%, 85%) are sent to Gemini for
+                summarization. Emergency SOS stops sharing live GPS the moment
+                you tap &ldquo;I&apos;m safe&rdquo;.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
 export function ModalStack({
-  stack,
+  modal,
   state,
   mediaMap,
-  onPop,
+  onClose,
   onOpenDetail,
   onToggleReaction,
-  onCall,
-  onVoiceNote,
   onReached,
-  onTriggerSOS,
-  onPostCheckIn,
 }: ModalStackProps) {
+  if (!modal) return null;
+
+  const checkin =
+    modal.type === "detail"
+      ? state.checkins.find((c) => c.id === modal.checkinId)
+      : undefined;
+
   return (
-    <div id="layers">
-      {stack.map((item, idx) => {
-        const isUnder = idx < stack.length - 1;
+    <div
+      className="fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="flex w-full justify-center"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {modal.type === "detail" && checkin && (
+          <DetailModal
+            checkin={checkin}
+            state={state}
+            media={mediaMap[checkin.id]}
+            onClose={onClose}
+            onToggleReaction={onToggleReaction}
+          />
+        )}
 
-        if (item.type === "detail") {
-          const checkin = state.checkins.find((c) => c.id === item.checkinId);
-          if (!checkin) return null;
-          return (
-            <SheetFrame
-              key={item.key}
-              full
-              label="Check-in"
-              isUnder={isUnder}
-              onClose={onPop}
-            >
-              <DetailSheetContent
-                checkin={checkin}
-                state={state}
-                media={mediaMap[checkin.id]}
-                onClose={onPop}
-                onToggleReaction={onToggleReaction}
-                onCall={onCall}
-                onVoiceNote={onVoiceNote}
-              />
-            </SheetFrame>
-          );
-        }
+        {modal.type === "day" && (
+          <DayModal
+            day={modal.day}
+            who={modal.who}
+            state={state}
+            onClose={onClose}
+            onOpenDetail={onOpenDetail}
+          />
+        )}
 
-        if (item.type === "day") {
-          const cs = visibleFor(state, state.viewer)
-            .filter(
-              (c) =>
-                dayOf(c.t) === item.day && (!item.who || c.by === item.who)
-            )
-            .sort((a, b) => a.t - b.t);
-          return (
-            <SheetFrame
-              key={item.key}
-              label="Day"
-              isUnder={isUnder}
-              onClose={onPop}
-            >
-              <div className="ptitle">
-                <div>
-                  <h3>
-                    {DAYN[DOW(item.day)]}, November {item.day}
-                  </h3>
-                  <p className="sub">
-                    {item.who ? `${MEMBERS[item.who].name} · ` : ""}
-                    {cs.length} moment{cs.length === 1 ? "" : "s"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="close press"
-                  onClick={onPop}
-                  aria-label="Close"
-                >
-                  <IconX />
-                </button>
-              </div>
-              {cs.length ? (
-                cs.map((c) => {
-                  const isPrivate = c.audience !== ALL;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className="ci press"
-                      onClick={() => onOpenDetail(c.id)}
-                    >
-                      <Thumb checkin={c} />
-                      <span style={{ flex: 1 }}>
-                        <b>
-                          {!item.who ? `${MEMBERS[c.by].name} · ` : ""}
-                          {c.place}
-                        </b>
-                        <small>
-                          {KIND_LABEL[c.kind]}
-                          {c.dur ? ` ${dur(c.dur)}` : ""} · {when(c.t)}{" "}
-                          {isPrivate && <IconLock />}
-                        </small>
-                        <span className="g">{c.gist}</span>
-                      </span>
-                    </button>
-                  );
-                })
-              ) : (
-                <p className="sub" style={{ padding: "20px 0" }}>
-                  No check-ins shared with you this day.
-                </p>
-              )}
-            </SheetFrame>
-          );
-        }
+        {modal.type === "call" && (
+          <CallModal
+            memberId={modal.memberId}
+            video={modal.video}
+            onClose={onClose}
+            onReached={onReached}
+          />
+        )}
 
-        if (item.type === "call") {
-          return (
-            <SheetFrame
-              key={item.key}
-              full
-              bare
-              darkBg
-              label="Call"
-              isUnder={isUnder}
-              onClose={onPop}
-            >
-              <CallSheetContent
-                memberId={item.memberId}
-                video={item.video}
-                onEnd={() => {
-                  onPop();
-                  onReached(
-                    item.memberId,
-                    item.video ? "Video called" : "Called"
-                  );
-                }}
-              />
-            </SheetFrame>
-          );
-        }
+        {modal.type === "write" && (
+          <WriteModal
+            memberId={modal.memberId}
+            viewer={state.viewer}
+            onClose={onClose}
+            onReached={onReached}
+          />
+        )}
 
-        if (item.type === "write") {
-          return (
-            <SheetFrame
-              key={item.key}
-              label="Message"
-              isUnder={isUnder}
-              onClose={onPop}
-            >
-              <WriteSheetContent
-                memberId={item.memberId}
-                onClose={onPop}
-                onSend={() => {
-                  onPop();
-                  onReached(item.memberId, "Messaged");
-                }}
-              />
-            </SheetFrame>
-          );
-        }
-
-        if (item.type === "privacy") {
-          const items = [
-            [
-              "Check-ins you post",
-              "Pinned where you posted them. Nothing in between.",
-            ],
-            [
-              "You choose the audience",
-              "Everyone, or only the people you pick, every time.",
-            ],
-            [
-              "No live location",
-              "Your location is shared continuously only during an SOS.",
-            ],
-            [
-              "AI summaries",
-              "A short summary is written from your clip so family can catch up without watching the whole video.",
-            ],
-          ];
-          return (
-            <SheetFrame
-              key={item.key}
-              label="Privacy"
-              isUnder={isUnder}
-              onClose={onPop}
-            >
-              <div className="ptitle">
-                <h3>What your circle sees</h3>
-                <button
-                  type="button"
-                  className="close press"
-                  onClick={onPop}
-                  aria-label="Close"
-                >
-                  <IconX />
-                </button>
-              </div>
-              <div className="group">
-                {items.map(([title, desc]) => (
-                  <div className="row" key={title}>
-                    <span style={{ flex: 1 }}>
-                      <b style={{ fontSize: 16 }}>{title}</b>
-                      <small>{desc}</small>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </SheetFrame>
-          );
-        }
-
-        if (item.type === "sos") {
-          return (
-            <SheetFrame
-              key={item.key}
-              label="SOS"
-              isUnder={isUnder}
-              onClose={onPop}
-            >
-              <SosSheetContent
-                viewer={state.viewer}
-                onClose={onPop}
-                onTrigger={onTriggerSOS}
-              />
-            </SheetFrame>
-          );
-        }
-
-        if (item.type === "composer") {
-          return (
-            <SheetFrame
-              key={item.key}
-              full
-              label="Check in"
-              isUnder={isUnder}
-              onClose={onPop}
-            >
-              <ComposerSheetContent
-                state={state}
-                to={item.to}
-                onClose={onPop}
-                onPost={onPostCheckIn}
-              />
-            </SheetFrame>
-          );
-        }
-
-        return null;
-      })}
+        {modal.type === "privacy" && (
+          <PrivacyModal state={state} onClose={onClose} />
+        )}
+      </div>
     </div>
   );
 }

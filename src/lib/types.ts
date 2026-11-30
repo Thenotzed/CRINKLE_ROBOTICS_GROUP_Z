@@ -1,10 +1,13 @@
-export type MemberId = "cora" | "bea" | "miguel" | "joy";
+export type MemberId = "cora" | "bea" | "joy" | "miguel";
 
 export type Member = {
   id: MemberId;
   name: string;
   init: string;
   role: string;
+  locationLabel: string;
+  avatarUrl: string;
+  accent: string;
   g: string;
   abroad?: boolean;
 };
@@ -20,18 +23,28 @@ export type Reaction = {
   k: ReactionKind;
 };
 
+export type SavedPlace = {
+  name: string;
+  lat: number | null;
+  lng: number | null;
+  photoUrl: string;
+};
+
 export type CheckIn = {
   id: string;
   by: MemberId;
   place: string;
-  x: number | null;
-  y: number | null;
+  lat: number | null;
+  lng: number | null;
+  isLiveGps?: boolean;
   t: number; // minutes since Nov 1 2026 00:00
   kind: CheckInKind;
   dur?: number; // seconds
-  scene?: string;
+  photoUrl?: string | null;
   thumb?: string | null;
   selfie?: string | null;
+  frames?: string[];
+  caption?: string;
   audience: "all" | MemberId[];
   gist: string;
   mood: Mood;
@@ -44,8 +57,9 @@ export type SOS = {
   by: MemberId;
   t: number;
   place: string;
-  x: number | null;
-  y: number | null;
+  lat: number | null;
+  lng: number | null;
+  isLiveGps?: boolean;
 } | null;
 
 export type AppState = {
@@ -61,6 +75,7 @@ export type AppState = {
 export type WellbeingAlert = {
   id: MemberId;
   type: "lonely" | "stressed" | "unwell";
+  score: number;
   why: string[];
 };
 

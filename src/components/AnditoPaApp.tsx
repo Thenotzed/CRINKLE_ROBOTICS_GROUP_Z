@@ -2,16 +2,26 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Calendar,
+  Camera,
+  Check,
+  ChevronDown,
+  MapPin,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import {
   ALL,
   freshState,
   MEMBERS,
   MEMBER_IDS,
-  PLACE_SCENE,
-  PLACES,
+  SAVED_PLACES,
   STORAGE_KEY,
 } from "@/lib/seed";
 import type {
   AppState,
+  CheckIn,
   LocalMediaEntry,
   MemberId,
   ReactionKind,
@@ -22,28 +32,15 @@ import {
   latestCheckIn,
   visibleFor,
   when,
-} from "@/lib/wellbeing";
+} from "@/lib/wellbeingEngine";
 import { Avatar } from "./Avatar";
 import { BottomSheet, type BottomSheetHandle } from "./BottomSheet";
-import {
-  IconCalendar,
-  IconCamera,
-  IconCheck,
-  IconPin,
-  IconShield,
-  SceneSprites,
-} from "./Icons";
-import { MapView, type MapViewHandle } from "./MapView";
+import { CheckInModal, type PostCheckInPayload } from "./CheckInModal";
+import { FamilyMap, type FlyTarget } from "./FamilyMap";
 import { MemoriesView } from "./MemoriesView";
-import {
-  ModalStack,
-  type PostCheckInPayload,
-  type SheetSpec,
-  type SheetSpecInput,
-} from "./ModalStack";
-import { usePwaInstall } from "./PwaRegister";
+import { ModalStack, type ModalSpec } from "./ModalStack";
 
-function loadInitialState(): AppState {
+function loadPersistedState(): AppState {
   if (typeof window === "undefined") return freshState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -67,35 +64,40 @@ function loadInitialState(): AppState {
 export function AnditoPaApp() {
   const [state, setState] = useState<AppState>(() => freshState());
   const [hydrated, setHydrated] = useState(false);
-  const [tab, setTab] = useState<"map" | "mem">("map");
+  const [tab, setTab] = useState<"map" | "memories">("map");
   const [focus, setFocusState] = useState<MemberId | null>(null);
+  const [flyTarget, setFlyTarget] = useState<FlyTarget>(null);
   const [memWho, setMemWho] = useState<MemberId | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [stack, setStack] = useState<SheetSpec[]>([]);
-  const [bannerText, setBannerText] = useState("");
-  const [bannerOn, setBannerOn] = useState(false);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [theme, setTheme] = useState<"system" | "light" | "dark">("system");
+  const [viewerMenuOpen, setViewerMenuOpen] = useState(false);
+
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerDirectedTo, setComposerDirectedTo] =
+    useState<MemberId | null>(null);
+  const [activeModal, setActiveModal] = useState<ModalSpec | null>(null);
   const [mediaMap, setMediaMap] = useState<Record<string, LocalMediaEntry>>({});
 
-  const mapRef = useRef<MapViewHandle | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [banner, setBanner] = useState<{
+    text: string;
+    tone: "default" | "sos" | "success";
+  } | null>(null);
+  const [containerHeight, setContainerHeight] = useState(800);
+
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<BottomSheetHandle | null>(null);
-  const bannerTimerRef = useRef<number>(0);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const vbtnRef = useRef<HTMLButtonElement | null>(null);
+  const bannerTimerRef = useRef<number>(0);
 
-  const { canInstall, isStandalone, isIOS, install } = usePwaInstall();
-
-  // Hydrate persisted state on client
+  // Hydrate persisted state from localStorage
   useEffect(() => {
     const id = window.setTimeout(() => {
-      setState(loadInitialState());
+      setState(loadPersistedState());
       setHydrated(true);
     }, 0);
     return () => window.clearTimeout(id);
   }, []);
 
-  // Persist state changes
+  // Save state to localStorage on change
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -105,98 +107,105 @@ export function AnditoPaApp() {
     }
   }, [state, hydrated]);
 
-  // Apply theme override
+  // Measure app shell height for 3-detent bottom sheet
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "system") root.removeAttribute("data-theme");
-    else root.setAttribute("data-theme", theme);
-  }, [theme]);
-
-  const showBanner = useCallback((msg: string) => {
-    setBannerText(msg);
-    setBannerOn(true);
-    window.clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = window.setTimeout(() => setBannerOn(false), 3000);
+    const el = shellRef.current;
+    if (!el) return;
+    const update = () => setContainerHeight(el.clientHeight || 800);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
-  const pushSheet = useCallback((spec: SheetSpecInput) => {
-    const key = `${spec.type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setStack((prev) => [...prev, { ...spec, key }]);
-  }, []);
-
-  const popSheet = useCallback(() => {
-    setStack((prev) => prev.slice(0, -1));
-  }, []);
-
-  const closeAll = useCallback(() => {
-    setStack([]);
-  }, []);
-
-  // Outside click for Viewing-as menu + Escape key
+  // Close viewer switcher on outside click or Escape
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
-      if (!menuOpen) return;
-      const target = e.target as Node;
       if (
+        viewerMenuOpen &&
         menuRef.current &&
-        !menuRef.current.contains(target) &&
-        vbtnRef.current &&
-        !vbtnRef.current.contains(target)
+        !menuRef.current.contains(e.target as Node)
       ) {
-        setMenuOpen(false);
+        setViewerMenuOpen(false);
       }
     };
-
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (menuOpen) setMenuOpen(false);
-        else if (stack.length > 0) popSheet();
+        setViewerMenuOpen(false);
+        setComposerOpen(false);
+        setActiveModal(null);
       }
     };
-
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [menuOpen, stack.length, popSheet]);
+  }, [viewerMenuOpen]);
+
+  const showBanner = useCallback(
+    (text: string, tone: "default" | "sos" | "success" = "default") => {
+      setBanner({ text, tone });
+      window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = window.setTimeout(() => {
+        setBanner(null);
+      }, 3600);
+    },
+    []
+  );
 
   const setFocus = useCallback((id: MemberId | null) => {
     setFocusState(id);
     sheetRef.current?.scrollTop();
-    const det = id ? "half" : "peek";
-    sheetRef.current?.sheetTo(det);
-    mapRef.current?.refit(det, id);
+    sheetRef.current?.sheetTo(id ? "half" : "peek");
   }, []);
 
   const handleSelectViewer = (viewerId: MemberId) => {
     setState((prev) => ({ ...prev, viewer: viewerId }));
-    setMenuOpen(false);
+    setViewerMenuOpen(false);
     setMemWho(null);
     setFocus(null);
-    showBanner(`Viewing as ${MEMBERS[viewerId].name}.`);
+    showBanner(`Now viewing as ${MEMBERS[viewerId].name}.`);
+  };
+
+  const handleResetDemo = () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setActiveModal(null);
+    setComposerOpen(false);
+    setState(freshState());
+    setMemWho(null);
+    setTab("map");
+    setFocus(null);
+    setFlyTarget(null);
+    showBanner("Demo data reset to Pamilya Santos defaults.", "success");
   };
 
   const handleReached = useCallback(
-    (id: MemberId, how: string) => {
+    (memberId: MemberId, how: string) => {
       setState((prev) => ({
         ...prev,
-        contact: { ...prev.contact, [id]: 0 },
-        acted: { ...prev.acted, [`${prev.viewer}:${id}`]: true },
+        contact: { ...prev.contact, [memberId]: 0 },
+        acted: { ...prev.acted, [`${prev.viewer}:${memberId}`]: true },
       }));
-      showBanner(`${how} ${MEMBERS[id].name}.`);
+      showBanner(`${how} ${MEMBERS[memberId].name}. Contact logged.`, "success");
     },
     [showBanner]
   );
 
   const handleLater = useCallback(
-    (id: MemberId) => {
+    (memberId: MemberId) => {
       setState((prev) => ({
         ...prev,
-        acted: { ...prev.acted, [`${prev.viewer}:${id}`]: true },
+        acted: { ...prev.acted, [`${prev.viewer}:${memberId}`]: true },
       }));
-      showBanner("Okay. We will remind you if it continues.");
+      showBanner(
+        `Snoozed alert for ${MEMBERS[memberId].name}. We'll check again later.`
+      );
     },
     [showBanner]
   );
@@ -207,14 +216,14 @@ export function AnditoPaApp() {
         const viewer = prev.viewer;
         const checkins = prev.checkins.map((c) => {
           if (c.id !== checkinId) return c;
-          const list = [...(c.reactions || [])];
+          const list = [...c.reactions];
           const idx = list.findIndex((r) => r.by === viewer && r.k === kind);
           if (idx >= 0) {
             list.splice(idx, 1);
           } else {
             list.push({ by: viewer, k: kind });
             try {
-              navigator.vibrate?.(8);
+              navigator.vibrate?.(10);
             } catch {
               // ignore
             }
@@ -227,41 +236,76 @@ export function AnditoPaApp() {
     []
   );
 
+  // Real 2-second Hold-to-Send SOS with live navigator.geolocation capture
   const handleTriggerSOS = useCallback(() => {
     const v = state.viewer;
     const latest = latestCheckIn(state, v, v);
-    const defaultPlace = Object.keys(PLACES[v])[0];
-    const place = latest?.place || defaultPlace;
-    const coords =
-      latest && latest.x != null && latest.y != null
-        ? [latest.x, latest.y]
-        : PLACES[v][defaultPlace];
+    const fallbackPlace = SAVED_PLACES[v][0];
 
-    setState((prev) => ({
-      ...prev,
-      sos: { by: v, t: prev.now, place, x: coords[0], y: coords[1] },
-    }));
+    const broadcastSos = (
+      lat: number | null,
+      lng: number | null,
+      place: string,
+      isLiveGps: boolean
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        sos: {
+          by: v,
+          t: prev.now,
+          place,
+          lat,
+          lng,
+          isLiveGps,
+        },
+      }));
+      try {
+        navigator.vibrate?.([40, 30, 60]);
+      } catch {
+        // ignore
+      }
+      setTab("map");
+      if (lat != null && lng != null) {
+        setFlyTarget({ lat, lng, zoom: 16, nonce: Date.now() });
+      }
+      showBanner(
+        `SOS sent from ${place}! Pamilya Santos alerted.`,
+        "sos"
+      );
+    };
 
-    try {
-      navigator.vibrate?.(30);
-    } catch {
-      // ignore
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(5));
+          const lng = Number(pos.coords.longitude.toFixed(5));
+          broadcastSos(lat, lng, "Live GPS Location", true);
+        },
+        () => {
+          // Graceful fallback to member's last known real Philippine coordinates
+          const lat = latest?.lat ?? fallbackPlace.lat ?? 14.38;
+          const lng = latest?.lng ?? fallbackPlace.lng ?? 120.95;
+          const place = latest?.place || fallbackPlace.name;
+          broadcastSos(lat, lng, place, false);
+        },
+        { enableHighAccuracy: true, timeout: 4500 }
+      );
+    } else {
+      const lat = latest?.lat ?? fallbackPlace.lat ?? 14.38;
+      const lng = latest?.lng ?? fallbackPlace.lng ?? 120.95;
+      broadcastSos(lat, lng, latest?.place || fallbackPlace.name, false);
     }
-
-    return { place };
-  }, [state]);
+  }, [state, showBanner]);
 
   const handleMarkSafe = useCallback(() => {
     setState((prev) => ({ ...prev, sos: null }));
-    showBanner("Glad you are safe. Your circle was told.");
+    showBanner("Glad you're safe! SOS alert cleared for Pamilya Santos.", "success");
   }, [showBanner]);
 
   const handlePostCheckIn = useCallback(
     (payload: PostCheckInPayload) => {
       const id = "u" + Date.now().toString(36);
-      const v = state.viewer;
-      const xy = PLACES[v][payload.place] || [null, null];
-      const scene = PLACE_SCENE[payload.place] || "homenight";
+      const viewer = state.viewer;
 
       if (payload.file) {
         const url = URL.createObjectURL(payload.file);
@@ -273,18 +317,21 @@ export function AnditoPaApp() {
 
       setState((prev) => {
         const nextNow = prev.now + 1;
-        const nextCheckin = {
+        const nextCheckIn: CheckIn = {
           id,
           by: prev.viewer,
           place: payload.place,
-          x: xy[0],
-          y: xy[1],
+          lat: payload.lat,
+          lng: payload.lng,
+          isLiveGps: payload.isLiveGps,
           t: nextNow,
           kind: payload.kind,
           dur: payload.dur,
-          scene,
+          photoUrl: payload.thumb,
           thumb: payload.thumb,
           selfie: payload.selfie,
+          frames: payload.frames,
+          caption: payload.caption,
           audience: payload.audience,
           mood: payload.mood,
           why: payload.why,
@@ -292,10 +339,11 @@ export function AnditoPaApp() {
           engine: payload.engine,
           reactions: [],
         };
+
         return {
           ...prev,
           now: nextNow,
-          checkins: [...prev.checkins, nextCheckin],
+          checkins: [...prev.checkins, nextCheckIn],
           contact: payload.to
             ? { ...prev.contact, [payload.to]: 0 }
             : prev.contact,
@@ -305,24 +353,38 @@ export function AnditoPaApp() {
         };
       });
 
-      popSheet();
+      setComposerOpen(false);
+      setComposerDirectedTo(null);
+      setTab("map");
+
+      if (payload.lat != null && payload.lng != null) {
+        setFlyTarget({
+          lat: payload.lat,
+          lng: payload.lng,
+          zoom: 16,
+          nonce: Date.now(),
+        });
+      }
+
+      if (!payload.to) {
+        setTimeout(() => {
+          setFocus(viewer);
+        }, 60);
+      }
+
+      const audText =
+        payload.audience === ALL
+          ? "Everyone"
+          : payload.audience.map(firstName).join(", ");
+
       showBanner(
         payload.to
           ? `Voice note sent to ${MEMBERS[payload.to].name}.`
-          : `Shared with ${
-              payload.audience === ALL
-                ? "everyone"
-                : payload.audience.map(firstName).join(", ")
-            }.`
+          : `Check-in shared with ${audText} (${payload.engine}).`,
+        "success"
       );
-
-      if (!payload.to && tab === "map" && !MEMBERS[v].abroad) {
-        setTimeout(() => {
-          setFocus(v);
-        }, 50);
-      }
     },
-    [state.viewer, popSheet, showBanner, tab, setFocus]
+    [state.viewer, setFocus, showBanner]
   );
 
   const handleSummarizeDay = useCallback(
@@ -361,6 +423,7 @@ export function AnditoPaApp() {
                 [`${prev.viewer}:${memberId}`]: data.text,
               },
             }));
+            showBanner(`AI Day Summary updated (${data.engine || "Gemini"}).`);
           }
         } else {
           showBanner("AI summary is unavailable right now.");
@@ -374,356 +437,268 @@ export function AnditoPaApp() {
     [state, showBanner]
   );
 
-  const handleReset = () => {
-    closeAll();
-    const next = freshState();
-    setState(next);
-    setMemWho(null);
-    setTab("map");
-    setFocus(null);
-    showBanner("Demo reset.");
-  };
-
   return (
-    <>
-      <SceneSprites />
-
-      <div className={`page${isStandalone ? " standalone" : ""}`}>
-        <div className="device">
-          <div className="screen" id="screen">
-            <div className={`app${stack.length > 0 ? " back" : ""}`} id="app">
-              <MapView
-                ref={mapRef}
-                state={state}
-                focus={focus}
-                active={tab === "map"}
-                onFocus={(id) => {
-                  closeAll();
-                  if (tab !== "map") setTab("map");
-                  setFocus(id);
-                }}
-                onOpenCheckIn={(id) =>
-                  pushSheet({ type: "detail", checkinId: id })
-                }
-              />
-
-              <MemoriesView
-                state={state}
-                who={memWho}
-                hidden={tab !== "mem"}
-                onSelectWho={setMemWho}
-                onOpenDay={(day, who) =>
-                  pushSheet({ type: "day", day, who })
-                }
-              />
-
-              <div className="sbar" aria-hidden="true">
-                <span>1:20</span>
-                <svg viewBox="0 0 68 12">
-                  <g fill="currentColor">
-                    <rect x="0" y="8" width="3" height="4" rx="1" />
-                    <rect x="5" y="6" width="3" height="6" rx="1" />
-                    <rect x="10" y="3" width="3" height="9" rx="1" />
-                    <rect x="15" y="0" width="3" height="12" rx="1" />
-                    <path d="M30 3.2a9 9 0 0 1 12 0l-1.4 1.5a7 7 0 0 0-9.2 0zM32.6 6a5.3 5.3 0 0 1 6.8 0L36 9.6z" />
-                    <rect
-                      x="45"
-                      y=".5"
-                      width="21"
-                      height="11"
-                      rx="3.5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeOpacity=".45"
-                    />
-                    <rect x="47" y="2.5" width="15" height="7" rx="2" />
-                    <rect
-                      x="66.5"
-                      y="4"
-                      width="1.5"
-                      height="4"
-                      rx=".75"
-                      opacity=".45"
-                    />
-                  </g>
-                </svg>
-              </div>
-
-              <div className="top">
-                <button
-                  ref={vbtnRef}
-                  type="button"
-                  className="round glass press"
-                  aria-haspopup="menu"
-                  aria-expanded={menuOpen}
-                  aria-label={`Viewing as ${MEMBERS[state.viewer].name}`}
-                  onClick={() => setMenuOpen((o) => !o)}
-                >
-                  <Avatar id={state.viewer} size={34} />
-                </button>
-                <button
-                  type="button"
-                  className="pill glass press"
-                  onClick={() =>
-                    showBanner("One circle in this demo: Pamilya Santos.")
-                  }
-                >
-                  Pamilya Santos <small>4</small>
-                </button>
-                <button
-                  type="button"
-                  className="round glass press"
-                  aria-label="What your circle can see"
-                  onClick={() => pushSheet({ type: "privacy" })}
-                >
-                  <IconShield />
-                </button>
-              </div>
-
-              <BottomSheet
-                ref={sheetRef}
-                state={state}
-                focus={focus}
-                hidden={tab !== "map"}
-                aiLoading={aiLoading}
-                getViewportHeight={() => mapRef.current?.getHeight() || 844}
-                onFocus={(id) => {
-                  closeAll();
-                  if (tab !== "map") setTab("map");
-                  setFocus(id);
-                }}
-                onOpenCheckIn={(id) =>
-                  pushSheet({ type: "detail", checkinId: id })
-                }
-                onOpenDay={(day, who) => pushSheet({ type: "day", day, who })}
-                onCall={(id, video = false) => {
-                  closeAll();
-                  pushSheet({ type: "call", memberId: id, video });
-                }}
-                onVoiceNote={(id) => {
-                  closeAll();
-                  pushSheet({ type: "composer", to: id });
-                }}
-                onWrite={(id) => {
-                  closeAll();
-                  pushSheet({ type: "write", memberId: id });
-                }}
-                onLater={handleLater}
-                onOpenSOS={() => pushSheet({ type: "sos" })}
-                onMarkSafe={handleMarkSafe}
-                onSummarizeDay={handleSummarizeDay}
-              />
-
-              <nav className="tabbar glass" role="tablist" aria-label="Tabs">
-                <button
-                  type="button"
-                  role="tab"
-                  className="tab"
-                  aria-selected={tab === "map"}
-                  onClick={() => {
-                    closeAll();
-                    setTab("map");
-                  }}
-                >
-                  <IconPin />
-                  Map
-                </button>
-                <button
-                  type="button"
-                  className="tabc press"
-                  aria-label="Check in"
-                  onClick={() => pushSheet({ type: "composer", to: null })}
-                >
-                  <span className="ring">
-                    <IconCamera />
-                  </span>
-                  Check in
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  className="tab"
-                  aria-selected={tab === "mem"}
-                  onClick={() => {
-                    closeAll();
-                    setTab("mem");
-                  }}
-                >
-                  <IconCalendar />
-                  Memories
-                </button>
-              </nav>
-            </div>
-
-            <ModalStack
-              stack={stack}
-              state={state}
-              mediaMap={mediaMap}
-              onPop={popSheet}
-              onOpenDetail={(id) =>
-                pushSheet({ type: "detail", checkinId: id })
-              }
-              onToggleReaction={handleToggleReaction}
-              onCall={(id, video) => {
-                closeAll();
-                pushSheet({ type: "call", memberId: id, video });
-              }}
-              onVoiceNote={(id) => {
-                closeAll();
-                pushSheet({ type: "composer", to: id });
-              }}
-              onReached={handleReached}
-              onTriggerSOS={handleTriggerSOS}
-              onPostCheckIn={handlePostCheckIn}
-            />
-
-            <div
-              ref={menuRef}
-              className={`menu glass${menuOpen ? "" : " off"}`}
-              role="menu"
+    <div className="flex min-h-[100dvh] w-full items-center justify-center bg-slate-950 sm:p-4 md:p-6">
+      {/* Mobile-First App Shell (Full-bleed on phones, sleek phone frame on desktop) */}
+      <div
+        ref={shellRef}
+        className="relative flex h-[100dvh] w-full max-w-[440px] flex-col overflow-hidden bg-[#f4f5f7] shadow-2xl sm:h-[min(880px,94dvh)] sm:rounded-[38px] sm:ring-8 sm:ring-slate-900"
+      >
+        {/* TOP FLOATING BAR */}
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-[700] flex items-center justify-between gap-2 px-3 pt-3">
+          {/* Instant "Viewing as" Switcher */}
+          <div ref={menuRef} className="pointer-events-auto relative">
+            <button
+              type="button"
+              onClick={() => setViewerMenuOpen((o) => !o)}
+              aria-haspopup="menu"
+              aria-expanded={viewerMenuOpen}
+              className="flex items-center gap-1.5 rounded-full border border-white/80 bg-white/92 py-1 pr-2.5 pl-1 text-xs font-bold text-slate-900 shadow-lg backdrop-blur-md transition active:scale-95 hover:bg-white"
             >
-              <p>Viewing as</p>
-              {MEMBER_IDS.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={id === state.viewer}
-                  onClick={() => handleSelectViewer(id)}
-                >
-                  <Avatar id={id} size={30} />
-                  {MEMBERS[id].name}
-                  {id === state.viewer && <IconCheck />}
-                </button>
-              ))}
-            </div>
-
-            <div
-              className={`banner glass${bannerOn ? " on" : ""}`}
-              role="status"
-              aria-live="polite"
-            >
-              <span className="ic">
-                <IconPin />
+              <Avatar id={state.viewer} size={28} />
+              <span className="max-w-[78px] truncate">
+                {MEMBERS[state.viewer].name}
               </span>
-              <div>
-                <b>Andito Pa</b>
-                <span>{bannerText}</span>
-              </div>
-            </div>
-
-            <i className="home" aria-hidden="true" />
-          </div>
-        </div>
-
-        <section className="side">
-          <h1>Andito Pa.</h1>
-          <p className="lede">
-            Moments, not tracking. Your family sees the check-ins you choose to
-            share, pinned where they happened, and AI tells them when someone
-            needs a call.
-          </p>
-
-          <h2>Try it</h2>
-          <ol>
-            <li>
-              You&apos;re <b>Miguel</b>. Read the alert in the sheet: Lola Cora
-              may be lonely. Tap <b>Call</b>.
-            </li>
-            <li>
-              Drag the sheet up and down, or drag the map. Tap Lola Cora&apos;s
-              pin to see her trail and today&apos;s summary.
-            </li>
-            <li>
-              Open <b>Memories</b>. Her calendar shows the days she checked in,
-              and the quiet week that triggered the alert.
-            </li>
-            <li>
-              Tap the avatar at top left and switch to <b>Tita Joy</b>.
-              Bea&apos;s late-night check-in appears, because Bea shared it only
-              with Joy.
-            </li>
-            <li>
-              Tap the blue <b>Check in</b> button in the bottom bar, add a photo
-              or short video plus an optional selfie, pick who sees it, and
-              post. AI writes the summary.
-            </li>
-            <li>
-              Hold <b>SOS</b> for two seconds. Your location is shared only for
-              that alert.
-            </li>
-          </ol>
-
-          <div className="cols">
-            <div>
-              <h2>Real in this PWA</h2>
-              <ul>
-                <li>
-                  AI clip summary via Next.js API (reads video frames + Taglish
-                  caption, with on-device fallback)
-                </li>
-                <li>AI day summary per person</li>
-                <li>
-                  Wellbeing signals: mood, missed calls, fewer check-in days
-                </li>
-                <li>Per-check-in audience, reactions, and offline PWA cache</li>
-              </ul>
-            </div>
-            <div>
-              <h2>Simulated</h2>
-              <ul>
-                <li>The map (illustrated, no GPS)</li>
-                <li>Calls, messages, SOS delivery</li>
-                <li>Other members&apos; clips (illustrations)</li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="side-actions">
-            <button
-              type="button"
-              className="reset press"
-              onClick={handleReset}
-            >
-              Reset demo
+              <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
             </button>
 
-            <button
-              type="button"
-              className="reset press"
-              onClick={() =>
-                setTheme((t) =>
-                  t === "system" ? "dark" : t === "dark" ? "light" : "system"
-                )
-              }
-            >
-              Theme: {theme === "system" ? "Auto" : theme === "dark" ? "Dark" : "Light"}
-            </button>
-
-            {canInstall && (
-              <button
-                type="button"
-                className="reset primary press"
-                onClick={install}
+            {viewerMenuOpen && (
+              <div
+                role="menu"
+                className="absolute top-12 left-0 w-56 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/96 p-1.5 shadow-2xl backdrop-blur-xl"
               >
-                Install App (PWA)
-              </button>
+                <p className="px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                  Viewing as
+                </p>
+                {MEMBER_IDS.map((id) => {
+                  const active = id === state.viewer;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      onClick={() => handleSelectViewer(id)}
+                      className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition ${
+                        active
+                          ? "bg-sky-50 font-bold text-[#007AFF]"
+                          : "font-medium text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Avatar id={id} size={28} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate">{MEMBERS[id].name}</p>
+                        <p className="truncate text-[10px] font-normal text-slate-400">
+                          {MEMBERS[id].locationLabel}
+                        </p>
+                      </div>
+                      {active && <Check className="h-4 w-4 text-[#007AFF]" />}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
 
-          {isIOS && !isStandalone && (
-            <p className="fine">
-              To install on iPhone/iPad: tap Share in Safari, then choose{" "}
-              <b>Add to Home Screen</b>.
-            </p>
-          )}
+          {/* Center Circle Pill */}
+          <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/80 bg-white/90 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            <span className="hidden xs:inline sm:inline">Pamilya Santos</span>
+            <span className="xs:hidden sm:hidden">Andito Pa</span>
+          </div>
 
-          <p className="fine">
-            Sample family, places and clips are made up. Uploads stay in this
-            browser.
-          </p>
-        </section>
+          {/* Right Actions: Privacy + Reset Demo Data */}
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveModal({ type: "privacy" })}
+              aria-label="Privacy and data visibility"
+              title="Privacy & Data Visibility"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/80 bg-white/92 text-slate-700 shadow-lg backdrop-blur-md transition active:scale-95 hover:bg-white"
+            >
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            </button>
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              aria-label="Reset Demo Data"
+              title="Reset Demo Data"
+              className="flex h-9 items-center gap-1 rounded-full border border-white/80 bg-white/92 px-2.5 text-[11px] font-bold text-slate-700 shadow-lg backdrop-blur-md transition active:scale-95 hover:bg-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-slate-600" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          </div>
+        </header>
+
+        {/* TOAST / CONFIRMATION BANNER */}
+        {banner && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-none absolute top-[62px] right-3 left-3 z-[900] flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-semibold shadow-xl backdrop-blur-md ${
+              banner.tone === "sos"
+                ? "bg-red-600 text-white"
+                : banner.tone === "success"
+                  ? "bg-slate-900/95 text-white"
+                  : "bg-white/95 text-slate-800 ring-1 ring-slate-200"
+            }`}
+          >
+            <Sparkles
+              className={`h-4 w-4 shrink-0 ${
+                banner.tone === "sos" ? "text-white" : "text-[#007AFF]"
+              }`}
+            />
+            <span className="flex-1">{banner.text}</span>
+          </div>
+        )}
+
+        {/* MAIN CONTENT AREA */}
+        <main className="relative flex-1 overflow-hidden">
+          {/* Map View stays mounted for smooth Leaflet state */}
+          <div
+            className={`h-full w-full ${tab === "map" ? "block" : "hidden"}`}
+          >
+            <FamilyMap
+              state={state}
+              focus={focus}
+              flyTarget={flyTarget}
+              onFocus={(id) => {
+                setActiveModal(null);
+                setFocus(id);
+              }}
+              onOpenCheckIn={(checkinId) =>
+                setActiveModal({ type: "detail", checkinId })
+              }
+            />
+          </div>
+
+          {/* Memories Month Calendar View */}
+          <MemoriesView
+            state={state}
+            who={memWho}
+            hidden={tab !== "memories"}
+            onSelectWho={setMemWho}
+            onOpenDay={(day, who) => setActiveModal({ type: "day", day, who })}
+          />
+
+          {/* 3-Detent Draggable Bottom Sheet over Map */}
+          <BottomSheet
+            ref={sheetRef}
+            state={state}
+            focus={focus}
+            hidden={tab !== "map"}
+            aiLoading={aiLoading}
+            containerHeight={containerHeight}
+            onFocus={(id) => {
+              setActiveModal(null);
+              if (tab !== "map") setTab("map");
+              setFocus(id);
+            }}
+            onOpenCheckIn={(checkinId) =>
+              setActiveModal({ type: "detail", checkinId })
+            }
+            onOpenDay={(day, who) => setActiveModal({ type: "day", day, who })}
+            onCall={(memberId, video = false) =>
+              setActiveModal({ type: "call", memberId, video })
+            }
+            onVoiceNote={(memberId) => {
+              setComposerDirectedTo(memberId);
+              setComposerOpen(true);
+            }}
+            onWrite={(memberId) => setActiveModal({ type: "write", memberId })}
+            onLater={handleLater}
+            onTriggerSOS={handleTriggerSOS}
+            onMarkSafe={handleMarkSafe}
+            onSummarizeDay={handleSummarizeDay}
+          />
+        </main>
+
+        {/* BOTTOM TAB BAR WITH RAISED CENTER CAMERA BUTTON */}
+        <nav
+          role="tablist"
+          aria-label="Primary navigation"
+          className="relative z-[650] flex h-[72px] shrink-0 items-center justify-around border-t border-slate-200/80 bg-white/95 px-6 pb-2 backdrop-blur-xl"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "map"}
+            onClick={() => {
+              setActiveModal(null);
+              setTab("map");
+            }}
+            className={`flex flex-col items-center gap-1 px-4 py-1 text-[11px] font-semibold transition ${
+              tab === "map" ? "text-[#007AFF]" : "text-slate-400 hover:text-slate-600"
+            }`}
+          >
+            <MapPin className="h-5 w-5" />
+            Map
+          </button>
+
+          {/* Raised Center Check-In Camera Button */}
+          <button
+            type="button"
+            aria-label="New Check-In"
+            onClick={() => {
+              setComposerDirectedTo(null);
+              setComposerOpen(true);
+            }}
+            className="-mt-7 flex flex-col items-center gap-1"
+          >
+            <span className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#007AFF] text-white shadow-xl shadow-[#007AFF]/35 transition active:scale-90 hover:bg-[#0066d6]">
+              <Camera className="h-6 w-6" />
+            </span>
+            <span className="text-[11px] font-bold text-slate-800">
+              Check in
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "memories"}
+            onClick={() => {
+              setActiveModal(null);
+              setTab("memories");
+            }}
+            className={`flex flex-col items-center gap-1 px-4 py-1 text-[11px] font-semibold transition ${
+              tab === "memories"
+                ? "text-[#007AFF]"
+                : "text-slate-400 hover:text-slate-600"
+            }`}
+          >
+            <Calendar className="h-5 w-5" />
+            Memories
+          </button>
+        </nav>
+
+        {/* CHECK-IN COMPOSER MODAL */}
+        {composerOpen && (
+          <CheckInModal
+            viewer={state.viewer}
+            directedTo={composerDirectedTo}
+            onClose={() => {
+              setComposerOpen(false);
+              setComposerDirectedTo(null);
+            }}
+            onPost={handlePostCheckIn}
+          />
+        )}
+
+        {/* DETAIL / DAY / CALL / WRITE / PRIVACY MODAL STACK */}
+        <ModalStack
+          modal={activeModal}
+          state={state}
+          mediaMap={mediaMap}
+          onClose={() => setActiveModal(null)}
+          onOpenDetail={(checkinId) =>
+            setActiveModal({ type: "detail", checkinId })
+          }
+          onToggleReaction={handleToggleReaction}
+          onReached={handleReached}
+        />
       </div>
-    </>
+    </div>
   );
 }
