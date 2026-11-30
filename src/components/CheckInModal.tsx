@@ -6,17 +6,14 @@ import {
   Check,
   ChevronDown,
   Globe2,
+  Image as ImageIcon,
   Loader2,
   Lock,
   MapPin,
   MessageCircleHeart,
-  Mic,
   Navigation,
   RefreshCw,
-  RotateCcw,
   Sparkles,
-  Square,
-  Upload,
   UserPlus,
   X,
 } from "lucide-react";
@@ -49,23 +46,20 @@ export type PostCheckInPayload = {
 
 type CheckInModalProps = {
   viewer: MemberId;
-  directedTo: MemberId | null;
+  directedTo?: MemberId | null;
   onClose: () => void;
   onPost: (payload: PostCheckInPayload) => void;
 };
 
-type ComposerMode = "voice" | "photo" | "quick";
+type ComposerMode = "photo" | "quick";
 
-const MAX_VOICE_SECONDS = 45;
-
-const MODES: ComposerMode[] = ["voice", "photo", "quick"];
+const MODES: ComposerMode[] = ["photo", "quick"];
 const MODE_TABS: Array<{
   id: ComposerMode;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: "voice", label: "Speak", icon: Mic },
-  { id: "photo", label: "Photo", icon: Camera },
+  { id: "photo", label: "Camera", icon: Camera },
   { id: "quick", label: "Quick Note", icon: MessageCircleHeart },
 ];
 
@@ -97,34 +91,15 @@ function snapshotVideoToDataUrl(
   }
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === "string") resolve(reader.result);
-      else reject(new Error("Could not read audio"));
-    };
-    reader.onerror = () => reject(new Error("Could not read audio"));
-    reader.readAsDataURL(blob);
-  });
-}
-
-function formatTimer(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
 export function CheckInModal({
   viewer,
-  directedTo,
+  directedTo = null,
   onClose,
   onPost,
 }: CheckInModalProps) {
   const savedPlaces = SAVED_PLACES[viewer];
-  const [mode, setMode] = useState<ComposerMode>(
-    directedTo ? "voice" : "quick"
-  );
+  // Automatically start in Camera mode with the live camera open
+  const [mode, setMode] = useState<ComposerMode>("photo");
 
   // Location & Audience (smart defaults, collapsible drawers)
   const [selectedPlaceName, setSelectedPlaceName] = useState<string>(
@@ -147,8 +122,8 @@ export function CheckInModal({
   );
   const [showAudiencePicker, setShowAudiencePicker] = useState(false);
 
-  // Camera & Photo/Video state
-  const [cameraOpen, setCameraOpen] = useState(false);
+  // Camera & Photo/Video state (auto-opened on launch)
+  const [cameraOpen, setCameraOpen] = useState(true);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<"environment" | "user">(
     "environment"
@@ -156,24 +131,12 @@ export function CheckInModal({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [capturingSelfie, setCapturingSelfie] = useState(false);
 
-  const [kind, setKind] = useState<CheckInKind>(
-    directedTo ? "voice" : "text"
-  );
+  const [kind, setKind] = useState<CheckInKind>("photo");
   const [file, setFile] = useState<File | null>(null);
   const [thumb, setThumb] = useState<string | null>(null);
   const [selfie, setSelfie] = useState<string | null>(null);
   const [frames, setFrames] = useState<string[]>([]);
   const [durSec, setDurSec] = useState<number>(0);
-
-  // Live Voice Recorder state
-  const [recording, setRecording] = useState(false);
-  const [recordSeconds, setRecordSeconds] = useState(0);
-  const [audioDataUrl, setAudioDataUrl] = useState<string | null>(null);
-  const [audioPlaybackUrl, setAudioPlaybackUrl] = useState<string | null>(null);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [waveBars, setWaveBars] = useState<number[]>(() =>
-    Array.from({ length: 12 }, () => 18)
-  );
 
   // Caption / Quick status
   const [caption, setCaption] = useState("");
@@ -186,15 +149,6 @@ export function CheckInModal({
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const selfieInputRef = useRef<HTMLInputElement | null>(null);
-  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const micStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const waveRafRef = useRef<number>(0);
-  const recordTimerRef = useRef<number>(0);
-  const recordStartRef = useRef<number>(0);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -203,29 +157,6 @@ export function CheckInModal({
     }
     setCameraActive(false);
   }, []);
-
-  const stopVoiceResources = useCallback(() => {
-    window.clearInterval(recordTimerRef.current);
-    cancelAnimationFrame(waveRafRef.current);
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop());
-      micStreamRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
-    }
-    setWaveBars(Array.from({ length: 12 }, () => 18));
-  }, []);
-
-  const stopRecording = useCallback(() => {
-    const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== "inactive") {
-      rec.stop();
-    }
-    setRecording(false);
-    stopVoiceResources();
-  }, [stopVoiceResources]);
 
   const startCamera = useCallback(
     async (facing: "environment" | "user") => {
@@ -244,7 +175,7 @@ export function CheckInModal({
         setCameraActive(true);
       } catch {
         setCameraError(
-          "Could not open the camera. You can choose a photo from your device instead."
+          "Could not open the camera. Tap the gallery icon to upload a photo instead."
         );
       }
     },
@@ -263,157 +194,8 @@ export function CheckInModal({
   useEffect(() => {
     return () => {
       stopCamera();
-      stopVoiceResources();
-      if (audioPlaybackUrl) {
-        URL.revokeObjectURL(audioPlaybackUrl);
-      }
     };
-  }, [stopCamera, stopVoiceResources, audioPlaybackUrl]);
-
-  const clearVoiceNote = () => {
-    if (audioPlaybackUrl) URL.revokeObjectURL(audioPlaybackUrl);
-    setAudioPlaybackUrl(null);
-    setAudioDataUrl(null);
-    setRecordSeconds(0);
-    setDurSec(0);
-    setFile(null);
-    setVoiceError(null);
-  };
-
-  const startRecording = async () => {
-    setVoiceError(null);
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === "undefined"
-    ) {
-      setVoiceError(
-        "Voice recording isn't supported in this browser. You can upload an audio file instead."
-      );
-      return;
-    }
-
-    clearVoiceNote();
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      micStreamRef.current = stream;
-
-      const preferredMime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : MediaRecorder.isTypeSupported("audio/webm")
-          ? "audio/webm"
-          : MediaRecorder.isTypeSupported("audio/mp4")
-            ? "audio/mp4"
-            : "";
-
-      const recorder = preferredMime
-        ? new MediaRecorder(stream, { mimeType: preferredMime })
-        : new MediaRecorder(stream);
-
-      mediaRecorderRef.current = recorder;
-      audioChunksRef.current = [];
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          audioChunksRef.current.push(ev.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        const mimeType = recorder.mimeType || preferredMime || "audio/webm";
-        const blob = new Blob(audioChunksRef.current, { type: mimeType });
-        const elapsed = Math.max(
-          1,
-          Math.round((Date.now() - recordStartRef.current) / 1000)
-        );
-        setDurSec(elapsed);
-        setRecordSeconds(elapsed);
-
-        if (blob.size > 0) {
-          const ext = mimeType.includes("mp4") ? "m4a" : "webm";
-          const recordedFile = new File([blob], `voice-note.${ext}`, {
-            type: mimeType.split(";")[0],
-          });
-          setFile(recordedFile);
-          setKind("voice");
-          setAudioPlaybackUrl(URL.createObjectURL(blob));
-          try {
-            const dataUrl = await blobToDataUrl(blob);
-            setAudioDataUrl(dataUrl);
-          } catch {
-            setAudioDataUrl(null);
-          }
-        }
-      };
-
-      // Live audio waveform bars via Web Audio API
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          audioCtxRef.current = ctx;
-          const src = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 64;
-          src.connect(analyser);
-          const data = new Uint8Array(analyser.frequencyBinCount);
-
-          const drawWave = () => {
-            analyser.getByteFrequencyData(data);
-            const bars = Array.from({ length: 12 }, (_, i) => {
-              const sample = data[i + 1] ?? 0;
-              return Math.max(16, Math.min(100, Math.round((sample / 255) * 100)));
-            });
-            setWaveBars(bars);
-            waveRafRef.current = requestAnimationFrame(drawWave);
-          };
-          waveRafRef.current = requestAnimationFrame(drawWave);
-        }
-      } catch {
-        // Fallback gentle animated bars if AudioContext is blocked
-      }
-
-      recordStartRef.current = Date.now();
-      setRecordSeconds(0);
-      setRecording(true);
-      recorder.start(250);
-
-      recordTimerRef.current = window.setInterval(() => {
-        const sec = Math.floor((Date.now() - recordStartRef.current) / 1000);
-        setRecordSeconds(sec);
-        if (sec >= MAX_VOICE_SECONDS) {
-          stopRecording();
-        }
-      }, 250);
-    } catch {
-      stopVoiceResources();
-      setVoiceError(
-        "Microphone permission was blocked. Allow mic access or choose an audio file below."
-      );
-    }
-  };
-
-  const handleAudioFileUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const picked = e.target.files?.[0];
-    if (!picked) return;
-    clearVoiceNote();
-    setFile(picked);
-    setKind("voice");
-    setAudioPlaybackUrl(URL.createObjectURL(picked));
-    setDurSec(10);
-    try {
-      const dataUrl = await blobToDataUrl(picked);
-      setAudioDataUrl(dataUrl);
-    } catch {
-      setAudioDataUrl(null);
-    }
-  };
+  }, [stopCamera]);
 
   const handleCaptureSnapshot = () => {
     const video = videoRef.current;
@@ -453,11 +235,15 @@ export function CheckInModal({
       setThumb(result.thumb);
       setFrames(result.frames);
       setDurSec(result.dur);
+      setCameraOpen(false);
+      stopCamera();
       setStatusNote(null);
     } catch {
       setStatusNote("Could not read that file. Please try another photo or video.");
     } finally {
       setExtracting(false);
+      // Allow re-picking the same file if removed
+      e.target.value = "";
     }
   };
 
@@ -511,31 +297,27 @@ export function CheckInModal({
   };
 
   const switchMode = (nextMode: ComposerMode) => {
-    if (recording) stopRecording();
-    if (cameraOpen) {
+    setMode(nextMode);
+    if (nextMode === "photo") {
+      setKind(frames.length > 1 ? "video" : "photo");
+      if (!thumb) {
+        setCapturingSelfie(false);
+        setCameraFacing("environment");
+        setCameraOpen(true);
+      }
+    } else {
       setCameraOpen(false);
       stopCamera();
+      setKind("text");
     }
-    setMode(nextMode);
-    if (nextMode === "voice") setKind("voice");
-    else if (nextMode === "photo") setKind(frames.length > 1 ? "video" : "photo");
-    else setKind("text");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || extracting) return;
-    if (recording) {
-      stopRecording();
-      return;
-    }
 
     setSubmitting(true);
-    setStatusNote(
-      audioDataUrl
-        ? "Listening to your voice note…"
-        : "Sharing with your family…"
-    );
+    setStatusNote("Sharing with your family…");
 
     const saved =
       savedPlaces.find((p) => p.name === selectedPlaceName) || savedPlaces[0];
@@ -544,15 +326,13 @@ export function CheckInModal({
     const finalLng = gpsLocation ? gpsLocation.lng : saved.lng;
 
     const finalKind: CheckInKind =
-      mode === "voice"
-        ? "voice"
-        : mode === "quick"
-          ? "text"
-          : kind === "video"
-            ? "video"
-            : thumb
-              ? "photo"
-              : "text";
+      mode === "quick"
+        ? "text"
+        : kind === "video"
+          ? "video"
+          : thumb
+            ? "photo"
+            : "text";
 
     const fallbackCaption =
       caption.trim() ||
@@ -570,7 +350,6 @@ export function CheckInModal({
           kind: finalKind,
           image: mode === "photo" ? thumb : null,
           frames: mode === "photo" ? frames : [],
-          audio: mode === "voice" ? audioDataUrl : null,
         }),
       });
       const data = await res.json();
@@ -584,7 +363,7 @@ export function CheckInModal({
         lng: finalLng,
         isLiveGps: Boolean(gpsLocation),
         kind: finalKind,
-        dur: finalKind === "voice" ? durSec || recordSeconds || 5 : durSec,
+        dur: durSec,
         thumb: mode === "photo" ? thumb || saved.photoUrl : saved.photoUrl,
         selfie: mode === "photo" ? selfie : null,
         frames: mode === "photo" ? frames : [],
@@ -598,7 +377,7 @@ export function CheckInModal({
         transcript: data.transcript,
         careCue: data.careCue,
         engine: data.engine || "Gemini",
-        file: mode === "voice" || mode === "photo" ? file : null,
+        file: mode === "photo" ? file : null,
         to: directedTo,
       });
     } catch {
@@ -610,7 +389,7 @@ export function CheckInModal({
         lng: finalLng,
         isLiveGps: Boolean(gpsLocation),
         kind: finalKind,
-        dur: finalKind === "voice" ? durSec || recordSeconds || 5 : durSec,
+        dur: durSec,
         thumb: mode === "photo" ? thumb || saved.photoUrl : saved.photoUrl,
         selfie: mode === "photo" ? selfie : null,
         frames: mode === "photo" ? frames : [],
@@ -622,7 +401,7 @@ export function CheckInModal({
           ? `${MEMBERS[viewer].name} checked in from ${finalPlace}: “${fallbackCaption}”`
           : `${MEMBERS[viewer].name} checked in from ${finalPlace}.`,
         engine: "Taglish Fallback Rules",
-        file: mode === "voice" || mode === "photo" ? file : null,
+        file: mode === "photo" ? file : null,
         to: directedTo,
       });
     } finally {
@@ -640,12 +419,7 @@ export function CheckInModal({
   const canSubmit =
     !submitting &&
     !extracting &&
-    !recording &&
-    (mode === "quick"
-      ? true
-      : mode === "voice"
-        ? Boolean(audioPlaybackUrl || caption.trim())
-        : Boolean(thumb || caption.trim()));
+    (mode === "quick" ? true : Boolean(thumb || caption.trim()));
 
   return (
     <div
@@ -654,16 +428,17 @@ export function CheckInModal({
       aria-modal="true"
       aria-label="Check In"
     >
-      <div className="animate-sheet-up flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+      <form
+        onSubmit={handleSubmit}
+        className="animate-sheet-up flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+      >
         {/* Header — Large, Clear, Warm */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <Avatar id={viewer} size={40} />
+            <Avatar id={viewer} size={38} />
             <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
-                {directedTo
-                  ? `Voice Note to ${MEMBERS[directedTo].name}`
-                  : "Say Hello to Family"}
+              <h2 className="text-base font-extrabold text-slate-900">
+                Say Hello to Family
               </h2>
               <p className="text-xs font-medium text-slate-500">
                 Posting as {MEMBERS[viewer].name}
@@ -674,7 +449,6 @@ export function CheckInModal({
             type="button"
             onClick={() => {
               stopCamera();
-              if (recording) stopRecording();
               onClose();
             }}
             aria-label="Close check-in"
@@ -684,189 +458,30 @@ export function CheckInModal({
           </button>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
-        >
-          {/* 3 Big, Senior-Friendly Mode Cards (sliding selection thumb) */}
-          <div
-            className="relative grid grid-cols-3 gap-1 rounded-[22px] bg-slate-100 p-1"
-            role="tablist"
-            aria-label="Choose how to check in"
-          >
-            <span
-              aria-hidden="true"
-              className="segment-thumb absolute top-1 bottom-1 left-1 w-[calc((100%-1rem)/3)] rounded-[18px] bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.18)] ring-2 ring-primary"
-              style={{
-                transform: `translateX(calc(${MODES.indexOf(mode)} * (100% + 0.25rem)))`,
-              }}
-            />
-            {MODE_TABS.map(({ id, label, icon: Icon }) => {
-              const active = mode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => switchMode(id)}
-                  className={`relative z-10 flex min-h-[74px] flex-col items-center justify-center gap-1.5 rounded-[18px] px-2 py-3 text-sm font-bold transition-[color,transform] duration-200 active:scale-95 ${
-                    active ? "text-primary-ink" : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  <Icon
-                    className={`h-6 w-6 transition-transform duration-300 ease-[cubic-bezier(0.34,1.36,0.64,1)] ${
-                      active ? "scale-110" : "scale-100"
-                    }`}
-                  />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
+        {/* Scrollable Body */}
+        <div className="flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+          {/* Hidden Media File Inputs */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,video/*"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <input
+            ref={selfieInputRef}
+            type="file"
+            accept="image/*"
+            capture="user"
+            onChange={handleSelfieFileChange}
+            className="hidden"
+          />
 
-          {/* MODE 1: SPEAK (LIVE VOICE-NOTE + MULTIMODAL AUDIO AI) */}
-          {mode === "voice" && (
-            <div className="animate-fade-up space-y-3">
-              <input
-                ref={audioFileInputRef}
-                type="file"
-                accept="audio/*"
-                onChange={handleAudioFileUpload}
-                className="hidden"
-              />
-
-              <div className="flex flex-col items-center rounded-3xl border border-primary-line/60 bg-gradient-to-b from-primary-soft to-white px-4 py-6 text-center">
-                {!audioPlaybackUrl ? (
-                  <>
-                    <div className="relative flex items-center justify-center">
-                      {recording && (
-                        <>
-                          <span className="animate-live-pulse pointer-events-none absolute h-24 w-24 rounded-full bg-red-500/35" />
-                          <span
-                            className="animate-live-pulse pointer-events-none absolute h-24 w-24 rounded-full bg-red-400/25"
-                            style={{ animationDelay: "0.7s" }}
-                          />
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        onClick={recording ? stopRecording : startRecording}
-                        aria-label={
-                          recording
-                            ? "Stop recording voice note"
-                            : "Tap to start speaking"
-                        }
-                        className={`relative z-10 flex h-[88px] w-[88px] items-center justify-center rounded-full shadow-xl transition-[background-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.34,1.36,0.64,1)] active:scale-90 ${
-                          recording
-                            ? "scale-95 bg-red-600 text-white shadow-red-500/40"
-                            : "bg-primary text-on-brand shadow-primary/40 hover:scale-105 hover:bg-primary-hover"
-                        }`}
-                      >
-                        {recording ? (
-                          <Square className="animate-pop h-8 w-8 fill-white" />
-                        ) : (
-                          <Mic className="animate-pop h-9 w-9" />
-                        )}
-                      </button>
-                    </div>
-
-                    <p className="mt-4 text-base font-extrabold text-slate-900">
-                      {recording
-                        ? `Listening… ${formatTimer(recordSeconds)}`
-                        : "Tap the button and speak"}
-                    </p>
-                    <p className="mt-1 text-sm text-slate-500">
-                      {recording
-                        ? "Tap the red square when you're done"
-                        : "Tagalog, English, or Taglish — no typing needed"}
-                    </p>
-
-                    {/* Live Animated Waveform Bars */}
-                    <div
-                      className="mt-4 flex h-10 items-center justify-center gap-1.5"
-                      aria-hidden="true"
-                    >
-                      {waveBars.map((height, idx) => (
-                        <span
-                          key={idx}
-                          className={`w-1.5 rounded-full transition-[height,background-color] duration-100 ease-out ${
-                            recording ? "bg-red-500" : "bg-primary-line"
-                          }`}
-                          style={{
-                            height: `${recording ? height : 18}%`,
-                          }}
-                        />
-                      ))}
-                    </div>
-
-                    {!recording && (
-                      <button
-                        type="button"
-                        onClick={() => audioFileInputRef.current?.click()}
-                        className="mt-3 text-xs font-semibold text-slate-500 underline underline-offset-2 hover:text-slate-700"
-                      >
-                        Or choose an audio file
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <div className="animate-fade-up w-full space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary/30 px-3 py-1 text-xs font-bold text-secondary-ink">
-                        <Check className="h-3.5 w-3.5" />
-                        Voice note ready ({formatTimer(durSec || recordSeconds)})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={clearVoiceNote}
-                        className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Record again
-                      </button>
-                    </div>
-                    <audio
-                      src={audioPlaybackUrl}
-                      controls
-                      className="w-full"
-                    />
-                    <p className="text-xs text-slate-500">
-                      Gemini will gently summarize and transcribe your voice note for family.
-                    </p>
-                  </div>
-                )}
-
-                {voiceError && (
-                  <p className="mt-3 animate-fade-up rounded-xl bg-highlight-soft px-3 py-2 text-xs font-medium text-highlight-ink ring-1 ring-highlight-line">
-                    {voiceError}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* MODE 2: PHOTO / VIDEO */}
+          {/* MODE 1: CAMERA (AUTO-OPEN + MESSENGER-STYLE UPLOAD ICON ON RIGHT) */}
           {mode === "photo" && (
             <div className="animate-fade-up space-y-3">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*,video/*"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <input
-                ref={selfieInputRef}
-                type="file"
-                accept="image/*"
-                capture="user"
-                onChange={handleSelfieFileChange}
-                className="hidden"
-              />
-
               {cameraOpen ? (
-                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-slate-900">
+                <div className="relative aspect-[4/4.3] w-full overflow-hidden rounded-3xl bg-slate-950 shadow-inner">
                   <video
                     ref={videoRef}
                     playsInline
@@ -874,72 +489,98 @@ export function CheckInModal({
                     autoPlay
                     className="h-full w-full object-cover"
                   />
+
                   {capturingSelfie && (
-                    <span className="absolute top-3 left-3 animate-fade-up rounded-full bg-primary px-3 py-1 text-xs font-bold text-on-brand shadow">
+                    <span className="animate-fade-up absolute top-3 left-3 rounded-full bg-primary px-3 py-1 text-xs font-bold text-on-brand shadow">
                       Take your selfie
                     </span>
                   )}
+
+                  {capturingSelfie && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCapturingSelfie(false);
+                        setCameraOpen(false);
+                        stopCamera();
+                      }}
+                      aria-label="Cancel selfie"
+                      className="absolute top-3 right-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition active:scale-95"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+
                   {!cameraActive && !cameraError && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-white/80">
                       <Loader2 className="h-7 w-7 animate-spin" />
-                      <span className="mt-2 text-sm">Opening camera…</span>
+                      <span className="mt-2 text-sm font-medium">
+                        Opening camera…
+                      </span>
                     </div>
                   )}
+
                   {cameraError && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center text-sm text-slate-200">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-sm text-slate-200">
                       <Camera className="mb-2 h-8 w-8 text-slate-400" />
-                      <p>{cameraError}</p>
+                      <p className="max-w-[240px] leading-snug">{cameraError}</p>
                       <button
                         type="button"
-                        onClick={() => {
-                          setCameraOpen(false);
-                          fileInputRef.current?.click();
-                        }}
-                        className="mt-3 rounded-full bg-white px-4 py-2 text-sm font-bold text-slate-900"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-slate-900 shadow-md transition active:scale-95"
                       >
-                        Choose from Gallery
+                        <ImageIcon className="h-4 w-4" />
+                        Upload Photo or Video
                       </button>
                     </div>
                   )}
-                  {cameraActive && (
-                    <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-4">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCameraFacing((f) =>
-                            f === "environment" ? "user" : "environment"
-                          )
-                        }
-                        aria-label="Flip camera"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
-                      >
-                        <RefreshCw className="h-5 w-5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCaptureSnapshot}
-                        aria-label="Take photo"
-                        className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-white bg-primary text-on-brand shadow-lg transition active:scale-90"
-                      >
-                        <Camera className="h-7 w-7" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCameraOpen(false);
-                          setCapturingSelfie(false);
-                        }}
-                        aria-label="Cancel camera"
-                        className="flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md"
-                      >
-                        <X className="h-5 w-5" />
-                      </button>
-                    </div>
-                  )}
+
+                  {/* Messenger-style Bottom Camera Controls: Flip (Left) · Shutter (Center) · Gallery Upload (Right) */}
+                  <div className="absolute inset-x-0 bottom-3.5 flex items-center justify-between px-6">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCameraFacing((f) =>
+                          f === "environment" ? "user" : "environment"
+                        )
+                      }
+                      disabled={!cameraActive}
+                      aria-label="Flip camera"
+                      title="Flip camera"
+                      className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/20 backdrop-blur-md transition hover:bg-black/70 active:scale-90 disabled:opacity-40"
+                    >
+                      <RefreshCw className="h-5 w-5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCaptureSnapshot}
+                      disabled={!cameraActive}
+                      aria-label="Take photo"
+                      className="flex h-[68px] w-[68px] items-center justify-center rounded-full border-4 border-white bg-primary text-on-brand shadow-xl transition active:scale-90 disabled:opacity-45"
+                    >
+                      <Camera className="h-7 w-7" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={extracting}
+                      aria-label="Upload photo or video from gallery"
+                      title="Upload from gallery"
+                      className="flex h-12 w-12 items-center justify-center rounded-2xl bg-black/55 text-white ring-1 ring-white/25 backdrop-blur-md transition hover:bg-black/75 active:scale-90 disabled:opacity-50"
+                    >
+                      {extracting ? (
+                        <Loader2 className="h-5 w-5 animate-spin" />
+                      ) : (
+                        <ImageIcon className="h-5 w-5" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               ) : thumb ? (
                 <div className="animate-fade-up space-y-2.5">
-                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+                  <div className="relative aspect-[4/3.6] w-full overflow-hidden rounded-3xl border border-slate-200 bg-slate-100">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={thumb}
@@ -960,9 +601,9 @@ export function CheckInModal({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="rounded-full bg-slate-900/80 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md"
+                        className="rounded-full bg-slate-900/80 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md transition active:scale-95"
                       >
-                        Change
+                        Upload Other
                       </button>
                       <button
                         type="button"
@@ -971,11 +612,14 @@ export function CheckInModal({
                           setFrames([]);
                           setFile(null);
                           setSelfie(null);
+                          setCapturingSelfie(false);
+                          setCameraFacing("environment");
+                          setCameraOpen(true);
                         }}
-                        className="rounded-full bg-slate-900/80 p-2 text-white backdrop-blur-md"
-                        aria-label="Remove photo"
+                        className="rounded-full bg-slate-900/80 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md transition active:scale-95"
+                        aria-label="Retake photo"
                       >
-                        <X className="h-4 w-4" />
+                        Retake
                       </button>
                     </div>
                   </div>
@@ -999,44 +643,7 @@ export function CheckInModal({
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCapturingSelfie(false);
-                      setCameraFacing("environment");
-                      setCameraOpen(true);
-                    }}
-                    className="flex min-h-[124px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center transition hover:border-primary hover:bg-primary-soft active:scale-95"
-                  >
-                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-on-brand shadow-md shadow-primary/30">
-                      <Camera className="h-6 w-6" />
-                    </span>
-                    <span className="text-sm font-bold text-slate-900">
-                      Take Photo
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={extracting}
-                    className="flex min-h-[124px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center transition hover:border-primary hover:bg-primary-soft active:scale-95 disabled:opacity-60"
-                  >
-                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-800 text-white shadow-md">
-                      {extracting ? (
-                        <Loader2 className="h-6 w-6 animate-spin" />
-                      ) : (
-                        <Upload className="h-6 w-6" />
-                      )}
-                    </span>
-                    <span className="text-sm font-bold text-slate-900">
-                      {extracting ? "Loading…" : "Choose Photo"}
-                    </span>
-                  </button>
-                </div>
-              )}
+              ) : null}
 
               <textarea
                 rows={2}
@@ -1048,7 +655,7 @@ export function CheckInModal({
             </div>
           )}
 
-          {/* MODE 3: QUICK NOTE (1-TAP SENIOR-FRIENDLY PRESETS) */}
+          {/* MODE 2: QUICK NOTE (1-TAP SENIOR-FRIENDLY PRESETS) */}
           {mode === "quick" && (
             <div className="animate-fade-up space-y-3">
               <p className="text-sm font-bold text-slate-700">
@@ -1139,47 +746,47 @@ export function CheckInModal({
               inert={!showLocationPicker}
             >
               <div>
-              <div className="space-y-2 pt-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {savedPlaces.map((p) => {
-                    const active = !gpsLocation && selectedPlaceName === p.name;
-                    return (
-                      <button
-                        key={p.name}
-                        type="button"
-                        onClick={() => {
-                          setGpsLocation(null);
-                          setSelectedPlaceName(p.name);
-                          setShowLocationPicker(false);
-                        }}
-                        className={`rounded-full px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
-                          active
-                            ? "bg-slate-900 text-white"
-                            : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
-                        }`}
-                      >
-                        {p.name}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={handleUseLiveGps}
-                    disabled={gpsLoading}
-                    className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-3.5 py-2 text-xs font-bold text-primary-ink ring-1 ring-primary-line transition hover:bg-primary/25 active:scale-95 disabled:opacity-60"
-                  >
-                    {gpsLoading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Navigation className="h-3.5 w-3.5" />
-                    )}
-                    Use Current GPS
-                  </button>
+                <div className="space-y-2 pt-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {savedPlaces.map((p) => {
+                      const active = !gpsLocation && selectedPlaceName === p.name;
+                      return (
+                        <button
+                          key={p.name}
+                          type="button"
+                          onClick={() => {
+                            setGpsLocation(null);
+                            setSelectedPlaceName(p.name);
+                            setShowLocationPicker(false);
+                          }}
+                          className={`rounded-full px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
+                            active
+                              ? "bg-slate-900 text-white"
+                              : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          {p.name}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={handleUseLiveGps}
+                      disabled={gpsLoading}
+                      className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-3.5 py-2 text-xs font-bold text-primary-ink ring-1 ring-primary-line transition hover:bg-primary/25 active:scale-95 disabled:opacity-60"
+                    >
+                      {gpsLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Navigation className="h-3.5 w-3.5" />
+                      )}
+                      Use Current GPS
+                    </button>
+                  </div>
+                  {gpsError && (
+                    <p className="text-xs text-highlight-ink">{gpsError}</p>
+                  )}
                 </div>
-                {gpsError && (
-                  <p className="text-xs text-highlight-ink">{gpsError}</p>
-                )}
-              </div>
               </div>
             </div>
 
@@ -1188,43 +795,43 @@ export function CheckInModal({
               inert={!showAudiencePicker}
             >
               <div>
-              <div className="flex flex-wrap gap-1.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAudienceMode("all");
-                    setShowAudiencePicker(false);
-                  }}
-                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
-                    audienceMode === "all"
-                      ? "bg-primary text-on-brand"
-                      : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
-                  }`}
-                >
-                  <Globe2 className="h-3.5 w-3.5" />
-                  Everyone
-                </button>
-                {otherMembers.map((id) => {
-                  const picked =
-                    audienceMode === "custom" && selectedAudience.includes(id);
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => toggleAudienceMember(id)}
-                      className={`flex items-center gap-1.5 rounded-full py-1.5 pr-3.5 pl-1.5 text-xs font-bold transition active:scale-95 ${
-                        picked
-                          ? "bg-slate-900 text-white"
-                          : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      <Avatar id={id} size={22} />
-                      {MEMBERS[id].name}
-                      {picked && <Check className="animate-pop h-3.5 w-3.5" />}
-                    </button>
-                  );
-                })}
-              </div>
+                <div className="flex flex-wrap gap-1.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAudienceMode("all");
+                      setShowAudiencePicker(false);
+                    }}
+                    className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
+                      audienceMode === "all"
+                        ? "bg-primary text-on-brand"
+                        : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Globe2 className="h-3.5 w-3.5" />
+                    Everyone
+                  </button>
+                  {otherMembers.map((id) => {
+                    const picked =
+                      audienceMode === "custom" && selectedAudience.includes(id);
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => toggleAudienceMember(id)}
+                        className={`flex items-center gap-1.5 rounded-full py-1.5 pr-3.5 pl-1.5 text-xs font-bold transition active:scale-95 ${
+                          picked
+                            ? "bg-slate-900 text-white"
+                            : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        <Avatar id={id} size={22} />
+                        {MEMBERS[id].name}
+                        {picked && <Check className="animate-pop h-3.5 w-3.5" />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
@@ -1238,27 +845,66 @@ export function CheckInModal({
               {statusNote}
             </div>
           )}
+        </div>
 
-          {/* Giant Unmistakable Submit Button */}
+        {/* Sticky Bottom Thumb Zone: Primary CTA + Bottom Mode Icons (Camera | Quick Note) */}
+        <div className="shrink-0 space-y-2.5 border-t border-slate-100 bg-white/95 px-5 pt-3 pb-4 backdrop-blur-md">
           <button
             type="submit"
             disabled={!canSubmit}
-            className="bg-brand-gradient flex h-14 w-full items-center justify-center gap-2 rounded-2xl text-base font-extrabold shadow-lg shadow-primary/35 transition-[transform,box-shadow,opacity,filter] duration-200 hover:brightness-[1.04] hover:shadow-xl active:scale-[0.98] disabled:opacity-45 disabled:shadow-none"
+            className="bg-brand-gradient flex h-13 w-full items-center justify-center gap-2 rounded-2xl text-base font-extrabold shadow-lg shadow-primary/35 transition-[transform,box-shadow,opacity,filter] duration-200 hover:brightness-[1.04] hover:shadow-xl active:scale-[0.98] disabled:opacity-45 disabled:shadow-none"
           >
             {submitting ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" />
-                {audioDataUrl ? "Listening & Sharing…" : "Sharing…"}
+                Sharing…
               </>
             ) : (
               <>
                 <Sparkles className="h-5 w-5" />
-                {mode === "voice" ? "Send Voice Note" : "Share with Family"}
+                Share with Family
               </>
             )}
           </button>
-        </form>
-      </div>
+
+          {/* 2-Tab Thumb-Reach Mode Switcher (sliding selection thumb) */}
+          <div
+            className="relative grid grid-cols-2 gap-1 rounded-[20px] bg-slate-100 p-1"
+            role="tablist"
+            aria-label="Choose how to check in"
+          >
+            <span
+              aria-hidden="true"
+              className="segment-thumb absolute top-1 bottom-1 left-1 w-[calc((100%-0.75rem)/2)] rounded-[16px] bg-white shadow-[0_4px_14px_-4px_rgba(15,23,42,0.18)] ring-2 ring-primary"
+              style={{
+                transform: `translateX(calc(${MODES.indexOf(mode)} * (100% + 0.25rem)))`,
+              }}
+            />
+            {MODE_TABS.map(({ id, label, icon: Icon }) => {
+              const active = mode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => switchMode(id)}
+                  className={`relative z-10 flex h-12 items-center justify-center gap-2 rounded-[16px] px-3 text-sm font-bold transition-[color,transform] duration-200 active:scale-95 ${
+                    active ? "text-primary-ink" : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon
+                    className={`h-5 w-5 transition-transform duration-300 ease-[cubic-bezier(0.34,1.36,0.64,1)] ${
+                      active ? "scale-110" : "scale-100"
+                    }`}
+                  />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </form>
     </div>
   );
 }
