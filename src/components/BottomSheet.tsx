@@ -11,9 +11,12 @@ import {
   MapPin,
   MessageSquare,
   Mic,
+  Moon,
   Phone,
+  Play,
   ShieldAlert,
   Sparkles,
+  Sun,
   Video,
 } from "lucide-react";
 import { ALL, dayOf, DOW, MEMBERS, MEMBER_IDS, TODAY } from "@/lib/seed";
@@ -33,6 +36,7 @@ import {
   audLabel,
   DAYN,
   daysActive,
+  getMemberLocalTime,
   KIND_LABEL,
   latestCheckIn,
   MOOD_META,
@@ -55,6 +59,7 @@ type BottomSheetProps = {
   containerHeight: number;
   onFocus: (id: MemberId | null) => void;
   onOpenCheckIn: (id: string) => void;
+  onOpenStories: (storyIds: string[], startIndex: number) => void;
   onOpenDay: (day: number, who: MemberId) => void;
   onCall: (id: MemberId, video?: boolean) => void;
   onVoiceNote: (id: MemberId) => void;
@@ -185,6 +190,7 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
       containerHeight,
       onFocus,
       onOpenCheckIn,
+      onOpenStories,
       onOpenDay,
       onCall,
       onVoiceNote,
@@ -201,7 +207,15 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
     const bodyRef = useRef<HTMLDivElement | null>(null);
 
     const [detent, setDetent] = useState<Detent>("peek");
+    const [clockNow, setClockNow] = useState<Date | null>(null);
     const shRef = useRef<SpringState<"T">>({ p: { T: 500 }, v: { T: 0 } });
+
+    useEffect(() => {
+      const updateClock = () => setClockNow(new Date());
+      updateClock();
+      const timer = window.setInterval(updateClock, 60_000);
+      return () => window.clearInterval(timer);
+    }, []);
     const springRef = useRef<SpringController<"T"> | null>(null);
     const heightRef = useRef(containerHeight);
 
@@ -355,6 +369,13 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
     const recentStories = vis.slice(0, 12);
 
     const focusedMember = focus ? MEMBERS[focus] : null;
+    const focusedMemberStories = focus
+      ? vis.filter((c) => c.by === focus).slice(0, 10)
+      : [];
+    const focusedLocalTime =
+      focusedMember && clockNow
+        ? getMemberLocalTime(focusedMember.timeZone, clockNow)
+        : null;
     const focusedCheckIns48h = focus
       ? vis.filter((c) => c.by === focus && state.now - c.t <= 1440 * 2)
       : [];
@@ -430,19 +451,82 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                 </span>
               </div>
 
-              {/* Member Identity & Quick Contact Row */}
-              <div className="flex items-center gap-3">
-                <Avatar
-                  id={focus}
-                  size={54}
-                  ringColor={focusedMember.accent}
-                />
-                <div className="min-w-0 flex-1">
-                  <h2 className="truncate text-lg font-bold text-slate-900">
-                    {focusedMember.name}
-                  </h2>
-                  <p className="text-xs text-slate-500">{focusedMember.role}</p>
+              {/* Member Identity, Live Local Time & Story Launch */}
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-3">
+                  {focusedMemberStories.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenStories(
+                          focusedMemberStories.map((s) => s.id),
+                          0
+                        )
+                      }
+                      aria-label={`View ${focusedMember.name}'s stories`}
+                      title={`Tap to view ${focusedMember.name}'s stories`}
+                      className="group relative shrink-0 rounded-full transition-transform duration-150 hover:scale-105 active:scale-95"
+                    >
+                      <Avatar
+                        id={focus}
+                        size={54}
+                        ringColor={focusedMember.accent}
+                      />
+                      <span className="absolute -right-0.5 -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#007AFF] text-white shadow-xs transition-transform group-hover:scale-110">
+                        <Play className="h-2.5 w-2.5 fill-white" />
+                      </span>
+                    </button>
+                  ) : (
+                    <Avatar
+                      id={focus}
+                      size={54}
+                      ringColor={focusedMember.accent}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-lg font-bold text-slate-900">
+                      {focusedMember.name}
+                    </h2>
+                    <p className="text-xs text-slate-500">{focusedMember.role}</p>
+                  </div>
+                  {focusedMemberStories.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenStories(
+                          focusedMemberStories.map((s) => s.id),
+                          0
+                        )
+                      }
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800 active:scale-95"
+                    >
+                      <Play className="h-3 w-3 fill-white" />
+                      Stories
+                    </button>
+                  )}
                 </div>
+
+                {/* Live Local Time & Good Time to Call Indicator */}
+                {focusedLocalTime && focusedLocalTime.timeLabel && (
+                  <div
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                      focusedLocalTime.isGoodTimeToCall
+                        ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/80"
+                        : "bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200/80"
+                    }`}
+                  >
+                    {focusedLocalTime.isGoodTimeToCall ? (
+                      <Sun className="h-3.5 w-3.5 text-amber-500" />
+                    ) : (
+                      <Moon className="h-3.5 w-3.5 text-indigo-500" />
+                    )}
+                    <span>
+                      {focusedLocalTime.timeLabel} in {focusedMember.locationLabel}
+                    </span>
+                    <span className="opacity-50">·</span>
+                    <span>{focusedLocalTime.statusLabel}</span>
+                  </div>
+                )}
               </div>
 
               {focus !== viewer && (
@@ -790,9 +874,21 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                   <h2 className="text-xs font-bold tracking-wide text-slate-500 uppercase">
                     Family Stories ({recentStories.length})
                   </h2>
-                  <span className="text-[11px] text-slate-400">
-                    Tap any story to view
-                  </span>
+                  {recentStories.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenStories(
+                          recentStories.map((s) => s.id),
+                          0
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-[#007AFF] ring-1 ring-sky-200/80 transition hover:bg-sky-100 active:scale-95"
+                    >
+                      <Play className="h-2.5 w-2.5 fill-[#007AFF]" />
+                      Play Stories
+                    </button>
+                  )}
                 </div>
 
                 {recentStories.length === 0 ? (
@@ -844,10 +940,15 @@ export const BottomSheet = React.forwardRef<BottomSheetHandle, BottomSheetProps>
                             </span>
                           </div>
 
-                          {/* Story Visual + Summary Body (tap to open DetailModal) */}
+                          {/* Story Visual + Summary Body (tap to open full-screen Story Viewer) */}
                           <button
                             type="button"
-                            onClick={() => onOpenCheckIn(story.id)}
+                            onClick={() =>
+                              onOpenStories(
+                                recentStories.map((s) => s.id),
+                                idx
+                              )
+                            }
                             className="block w-full text-left active:opacity-95"
                           >
                             <div className="relative mx-3 aspect-[16/10] overflow-hidden rounded-xl bg-slate-100">

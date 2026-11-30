@@ -9,6 +9,7 @@ export type Member = {
   avatarUrl: string;
   accent: string;
   g: string;
+  timeZone: string;
   abroad?: boolean;
 };
 

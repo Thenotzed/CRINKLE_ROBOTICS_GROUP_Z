@@ -115,6 +115,44 @@ export function firstName(id: MemberId): string {
   return MEMBERS[id].name.split(" ").pop() || MEMBERS[id].name;
 }
 
+export function getMemberLocalTime(
+  timeZone: string,
+  now: Date = new Date()
+): {
+  timeLabel: string;
+  isGoodTimeToCall: boolean;
+  statusLabel: string;
+} {
+  try {
+    const timeLabel = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(now);
+
+    const hourStr = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour: "numeric",
+      hour12: false,
+    }).format(now);
+    const hour = Number(hourStr) % 24;
+    const isGoodTimeToCall = hour >= 7 && hour < 22;
+
+    return {
+      timeLabel,
+      isGoodTimeToCall,
+      statusLabel: isGoodTimeToCall ? "Good time to call" : "Late night there",
+    };
+  } catch {
+    return {
+      timeLabel: "",
+      isGoodTimeToCall: true,
+      statusLabel: "Good time to call",
+    };
+  }
+}
+
 export function isRenderableImg(u?: string | null): u is string {
   if (typeof u !== "string" || !u) return false;
   return (
